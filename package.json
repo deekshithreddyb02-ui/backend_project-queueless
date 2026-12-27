@@ -1,0 +1,21 @@
+{
+  "name": "queueless-backend",
+  "version": "1.0.0",
+  "description": "QueueLess: Smart Public Service Appointment and Crowd Management Backend System",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js",
+    "check": "node -c server.js && node -e \"const fs=require('fs'),p=require('path'),cp=require('child_process');const walk=d=>fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>{const f=p.join(d,e.name);return e.isDirectory()?walk(f):f.endsWith('.js')?[f]:[]});for(const f of [...walk('src'),...walk('public/js')]){cp.execFileSync(process.execPath,['-c',f],{stdio:'inherit'})}console.log('Syntax checks passed.')\""
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.9.5"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9"
+  }
+}

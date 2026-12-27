@@ -1,0 +1,133 @@
+{
+  "info": {
+    "name": "QueueLess — Term 2 Hospital OP & Digital Prescription API",
+    "description": "Complete Postman collection covering Modules 1–10 (use environment variables; no real credentials stored).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5001" },
+    { "key": "customerToken", "value": "" },
+    { "key": "staffToken", "value": "" },
+    { "key": "doctorToken", "value": "" },
+    { "key": "pharmacistToken", "value": "" },
+    { "key": "adminToken", "value": "" },
+    { "key": "serviceId", "value": "" },
+    { "key": "appointmentId", "value": "" },
+    { "key": "prescriptionId", "value": "" },
+    { "key": "medicineId", "value": "" },
+    { "key": "userId", "value": "" },
+    { "key": "departmentId", "value": "" },
+    { "key": "counterId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Authentication",
+      "item": [
+        {
+          "name": "Register Patient (201 / 409)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/register",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Sample Patient\",\n  \"email\": \"patient@example.com\",\n  \"phone\": \"9000000001\",\n  \"password\": \"<replace_with_test_password>\"\n}" }
+          }
+        },
+        {
+          "name": "Login (200 / 401)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/login",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"patient@example.com\",\n  \"password\": \"<replace_with_test_password>\"\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "User Management",
+      "item": [
+        { "name": "Get My Profile (200 / 401)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/api/users/me" } },
+        { "name": "Update My Profile (200)", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/api/users/me", "body": { "mode": "raw", "raw": "{\n  \"phone\": \"9998887776\"\n}" } } },
+        { "name": "Admin List Users (200 / 403)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/admin/users?role=customer&search_q=&limit=20&offset=0" } },
+        { "name": "Admin Update User Role (200)", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/admin/users/{{userId}}/role", "body": { "mode": "raw", "raw": "{\n  \"role\": \"doctor\"\n}" } } },
+        { "name": "Admin Deactivate User (200)", "request": { "method": "DELETE", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/admin/users/{{userId}}" } }
+      ]
+    },
+    {
+      "name": "Doctor and Service Management",
+      "item": [
+        { "name": "Browse Doctors / OP Clinics (200)", "request": { "method": "GET", "url": "{{baseUrl}}/api/services?search_q=&department=&order_by=estimatedTimeMinutes&order=ASC&limit=10&offset=0" } },
+        { "name": "Get Single Doctor / Clinic (200 / 404)", "request": { "method": "GET", "url": "{{baseUrl}}/api/services/{{serviceId}}" } },
+        { "name": "Admin Create Doctor / Clinic (201)", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/admin/services", "body": { "mode": "raw", "raw": "{\n  \"serviceName\": \"Dr. Demo — Cardiology\",\n  \"department\": \"Cardiology\",\n  \"officeLocation\": \"Room 201\",\n  \"description\": \"MBBS, DM\",\n  \"estimatedTimeMinutes\": 15,\n  \"doctorId\": \"{{userId}}\"\n}" } } },
+        { "name": "Admin Update Doctor / Clinic (200)", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/admin/services/{{serviceId}}", "body": { "mode": "raw", "raw": "{\n  \"estimatedTimeMinutes\": 20\n}" } } },
+        { "name": "Admin Delete Doctor / Clinic (200)", "request": { "method": "DELETE", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/admin/services/{{serviceId}}" } }
+      ]
+    },
+    {
+      "name": "Appointment Management",
+      "item": [
+        { "name": "Book OP/IP Appointment (201)", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/api/appointments", "body": { "mode": "raw", "raw": "{\n  \"serviceId\": \"{{serviceId}}\",\n  \"appointmentDate\": \"2026-12-27\",\n  \"timeSlot\": \"10:00 AM\",\n  \"visitType\": \"OP\"\n}" } } },
+        { "name": "My Appointments + Wait Time (200)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/api/appointments/my?status=&visitType=&order_by=createdAt&order=DESC&limit=20&offset=0" } },
+        { "name": "Digital Appointment Pass (200 / 403)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/api/appointments/{{appointmentId}}/pass" } },
+        { "name": "Cancel Own Appointment (200 / 403)", "request": { "method": "PUT", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/api/appointments/{{appointmentId}}/cancel" } },
+        { "name": "Admin View Empty Slots (200)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/admin/slots?serviceId={{serviceId}}&appointmentDate=2026-12-27" } },
+        { "name": "Admin Spot OP Booking (201)", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/admin/appointments/spot", "body": { "mode": "raw", "raw": "{\n  \"customerId\": \"{{userId}}\",\n  \"serviceId\": \"{{serviceId}}\",\n  \"appointmentDate\": \"2026-12-27\",\n  \"timeSlot\": \"11:00 AM\",\n  \"visitType\": \"OP\"\n}" } } }
+      ]
+    },
+    {
+      "name": "Hospital Check-In",
+      "item": [
+        { "name": "Check In Patient by Appointment ID (200 / 409)", "request": { "method": "PUT", "header": [{ "key": "Authorization", "value": "Bearer {{staffToken}}" }], "url": "{{baseUrl}}/api/staff/appointments/{{appointmentId}}/check-in" } }
+      ]
+    },
+    {
+      "name": "Queue Management",
+      "item": [
+        { "name": "Get Staff Queue & Summary (200)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{staffToken}}" }], "url": "{{baseUrl}}/api/staff/queue?serviceId={{serviceId}}&appointmentDate=2026-12-27&status=&visitType=&order=ASC" } },
+        { "name": "Call Next Checked-In Token (200 / 404)", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{staffToken}}" }], "url": "{{baseUrl}}/api/staff/queue/next", "body": { "mode": "raw", "raw": "{\n  \"serviceId\": \"{{serviceId}}\",\n  \"appointmentDate\": \"2026-12-27\"\n}" } } },
+        { "name": "Doctor Assigned Appointments (200)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{doctorToken}}" }], "url": "{{baseUrl}}/api/doctor/appointments?appointmentDate=2026-12-27" } },
+        { "name": "Complete / Update Status (200 / 400)", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{doctorToken}}" }], "url": "{{baseUrl}}/api/doctor/appointments/{{appointmentId}}/status", "body": { "mode": "raw", "raw": "{\n  \"status\": \"completed\"\n}" } } }
+      ]
+    },
+    {
+      "name": "Digital Prescription",
+      "item": [
+        { "name": "Doctor Create Draft Prescription (201)", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{doctorToken}}" }], "url": "{{baseUrl}}/api/doctor/prescriptions", "body": { "mode": "raw", "raw": "{\n  \"appointmentId\": \"{{appointmentId}}\",\n  \"diagnosis\": \"Viral Fever\",\n  \"consultationNotes\": \"Synthetic demo note\",\n  \"medicines\": [{ \"medicineId\": \"{{medicineId}}\", \"medicineName\": \"Paracetamol\", \"strength\": \"500mg\", \"dosage\": \"1 tab\", \"frequency\": \"1-0-1\", \"duration\": \"3 days\", \"quantity\": 6, \"instructions\": \"After food\" }]\n}" } } },
+        { "name": "Doctor List Prescriptions (200)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{doctorToken}}" }], "url": "{{baseUrl}}/api/doctor/prescriptions?status=" } },
+        { "name": "Doctor Update Draft (200 / 400)", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{doctorToken}}" }], "url": "{{baseUrl}}/api/doctor/prescriptions/{{prescriptionId}}", "body": { "mode": "raw", "raw": "{\n  \"instructions\": \"Take with warm water\"\n}" } } },
+        { "name": "Doctor Issue Prescription (200 / 409)", "request": { "method": "PUT", "header": [{ "key": "Authorization", "value": "Bearer {{doctorToken}}" }], "url": "{{baseUrl}}/api/doctor/prescriptions/{{prescriptionId}}/issue" } },
+        { "name": "Doctor Delete Draft (200 / 400)", "request": { "method": "DELETE", "header": [{ "key": "Authorization", "value": "Bearer {{doctorToken}}" }], "url": "{{baseUrl}}/api/doctor/prescriptions/{{prescriptionId}}" } },
+        { "name": "Patient My Prescriptions (200)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/api/prescriptions/my" } },
+        { "name": "Get Prescription by ID (200 / 403)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{pharmacistToken}}" }], "url": "{{baseUrl}}/api/prescriptions/{{prescriptionId}}" } }
+      ]
+    },
+    {
+      "name": "Pharmacy and Medicine Inventory",
+      "item": [
+        { "name": "Browse Medicines (200)", "request": { "method": "GET", "url": "{{baseUrl}}/api/medical?search_q=&category=&inStock=true" } },
+        { "name": "Admin Add Medicine (201 / 400)", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/admin/medical", "body": { "mode": "raw", "raw": "{\n  \"name\": \"Paracetamol 500mg\",\n  \"category\": \"Fever\",\n  \"dosage\": \"1 tablet\",\n  \"price\": 20,\n  \"stock\": 50\n}" } } },
+        { "name": "Admin Update Medicine (200)", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/admin/medical/{{medicineId}}", "body": { "mode": "raw", "raw": "{\n  \"stock\": 100\n}" } } },
+        { "name": "Pharmacist Dispense Prescription (200 / 400 / 409)", "request": { "method": "PUT", "header": [{ "key": "Authorization", "value": "Bearer {{pharmacistToken}}" }], "url": "{{baseUrl}}/api/pharmacist/prescriptions/{{prescriptionId}}/dispense" } }
+      ]
+    },
+    {
+      "name": "SQLite Operations",
+      "item": [
+        { "name": "List Departments (200)", "request": { "method": "GET", "url": "{{baseUrl}}/api/departments" } },
+        { "name": "Admin Create Department (201)", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/admin/departments", "body": { "mode": "raw", "raw": "{\n  \"name\": \"Cardiology\",\n  \"building\": \"OP Block A\"\n}" } } },
+        { "name": "List Counters INNER JOIN (200)", "request": { "method": "GET", "url": "{{baseUrl}}/api/counters?department=" } },
+        { "name": "Admin Create Counter (201)", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/admin/counters", "body": { "mode": "raw", "raw": "{\n  \"counterCode\": \"C-101\",\n  \"departmentId\": 1\n}" } } },
+        { "name": "Admin Delete Counter (200)", "request": { "method": "DELETE", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/admin/counters/{{counterId}}" } }
+      ]
+    },
+    {
+      "name": "File Handling and Streams",
+      "item": [
+        { "name": "Download Prescription Text Stream (200 / 403)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/api/prescriptions/{{prescriptionId}}/download" } },
+        { "name": "Export Appointments CSV Stream (200)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{staffToken}}" }], "url": "{{baseUrl}}/api/staff/appointments/export?serviceId={{serviceId}}" } },
+        { "name": "Admin Stream Request Logs (200)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/admin/logs/requests" } },
+        { "name": "Admin Stream Error Logs (200 / 404)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/admin/logs/errors" } }
+      ]
+    }
+  ]
+}
