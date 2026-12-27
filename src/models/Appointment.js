@@ -55,5 +55,9 @@ const appointmentSchema = new mongoose.Schema(
 
 // Prevent duplicate tokens for the same doctor/clinic and date at the database level.
 appointmentSchema.index({ serviceId: 1, appointmentDate: 1, tokenNumber: 1 }, { unique: true });
+// Compound indexes for common query paths (customer history, doctor schedule, daily queue/analytics).
+appointmentSchema.index({ customerId: 1, createdAt: -1 });
+appointmentSchema.index({ assignedDoctorId: 1, appointmentDate: 1, tokenNumber: 1 });
+appointmentSchema.index({ appointmentDate: 1, status: 1 });
 
 module.exports = mongoose.model('Appointment', appointmentSchema);

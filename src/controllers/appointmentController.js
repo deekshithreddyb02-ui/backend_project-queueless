@@ -112,31 +112,58 @@ const getMyAppointments = async (req, res, next) => {
         .populate('serviceId', 'serviceName department officeLocation estimatedTimeMinutes')
         .sort({ [sortField]: sortDirection })
         .skip(parsedOffset)
-        .limit(parsedLimit),
+        .limit(parsedLimit)
+        .lean(),
       Appointment.countDocuments(filter),
     ]);
 
-    // Return wait-time estimate based on checked-in waiting patients ahead.
-    const enrichedAppointments = await Promise.all(
-      appointments.map(async (appt) => {
-        const obj = appt.toObject();
-        if (obj.status === 'waiting' && obj.serviceId) {
-          const waitingAhead = await Appointment.countDocuments({
-            serviceId: obj.serviceId._id,
-            appointmentDate: obj.appointmentDate,
-            status: 'waiting',
-            isCheckedIn: true,
-            tokenNumber: { $lt: obj.tokenNumber },
+    // Batch checked-in waiting token lookups into 1 query (eliminates N+1 DB calls).
+    const waitingPairsMap = new Map();
+    for (const appt of appointments) {
+      if (appt.status === 'waiting' && appt.serviceId) {
+        const key = `${appt.serviceId._id}|${appt.appointmentDate}`;
+        if (!waitingPairsMap.has(key)) {
+          waitingPairsMap.set(key, {
+            serviceId: appt.serviceId._id,
+            appointmentDate: appt.appointmentDate,
           });
-          obj.waitingAhead = waitingAhead;
-          obj.estimatedWaitMinutes = waitingAhead * (obj.serviceId.estimatedTimeMinutes || 0);
-        } else {
-          obj.waitingAhead = 0;
-          obj.estimatedWaitMinutes = 0;
         }
-        return obj;
+      }
+    }
+
+    const tokenBuckets = new Map();
+    if (waitingPairsMap.size > 0) {
+      const checkedInWaiting = await Appointment.find({
+        status: 'waiting',
+        isCheckedIn: true,
+        $or: Array.from(waitingPairsMap.values()),
       })
-    );
+        .select('serviceId appointmentDate tokenNumber')
+        .lean();
+
+      for (const row of checkedInWaiting) {
+        const key = `${row.serviceId}|${row.appointmentDate}`;
+        if (!tokenBuckets.has(key)) tokenBuckets.set(key, []);
+        tokenBuckets.get(key).push(row.tokenNumber);
+      }
+    }
+
+    const enrichedAppointments = appointments.map((obj) => {
+      if (obj.status === 'waiting' && obj.serviceId) {
+        const key = `${obj.serviceId._id}|${obj.appointmentDate}`;
+        const bucket = tokenBuckets.get(key) || [];
+        let waitingAhead = 0;
+        for (const t of bucket) {
+          if (t < obj.tokenNumber) waitingAhead += 1;
+        }
+        return {
+          ...obj,
+          waitingAhead,
+          estimatedWaitMinutes: waitingAhead * (obj.serviceId.estimatedTimeMinutes || 0),
+        };
+      }
+      return { ...obj, waitingAhead: 0, estimatedWaitMinutes: 0 };
+    });
 
     return res.status(200).json({ total, count: enrichedAppointments.length, appointments: enrichedAppointments });
   } catch (error) {
@@ -243,28 +270,37 @@ const getStaffQueue = async (req, res, next) => {
     const parsedLimit = Math.max(1, Math.min(parseInt(limit, 10) || 50, 100));
     const parsedOffset = Math.max(0, parseInt(offset, 10) || 0);
 
-    const [queue, total, allForSummary] = await Promise.all([
+    const matchFilter = { ...filter };
+    if (matchFilter.serviceId) {
+      matchFilter.serviceId = new mongoose.Types.ObjectId(matchFilter.serviceId);
+    }
+
+    const [queue, summaryAgg] = await Promise.all([
       Appointment.find(filter)
         .populate('customerId', 'name email phone')
         .populate('serviceId', 'serviceName department officeLocation estimatedTimeMinutes doctorId')
         .populate('assignedDoctorId', 'name email isAvailableNow nextAvailableAt')
         .sort({ tokenNumber: sortDirection })
         .skip(parsedOffset)
-        .limit(parsedLimit),
-      Appointment.countDocuments(filter),
-      Appointment.find(filter).select('status').lean(),
+        .limit(parsedLimit)
+        .lean(),
+      Appointment.aggregate([
+        { $match: matchFilter },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ]),
     ]);
 
-    const summary = { total, waiting: 0, serving: 0, completed: 0, cancelled: 0, noShow: 0 };
-    for (const item of allForSummary) {
-      if (item.status === 'waiting') summary.waiting += 1;
-      else if (item.status === 'serving') summary.serving += 1;
-      else if (item.status === 'completed') summary.completed += 1;
-      else if (item.status === 'cancelled') summary.cancelled += 1;
-      else if (item.status === 'no-show') summary.noShow += 1;
+    const summary = { total: 0, waiting: 0, serving: 0, completed: 0, cancelled: 0, noShow: 0 };
+    for (const row of summaryAgg) {
+      summary.total += row.count;
+      if (row._id === 'waiting') summary.waiting = row.count;
+      else if (row._id === 'serving') summary.serving = row.count;
+      else if (row._id === 'completed') summary.completed = row.count;
+      else if (row._id === 'cancelled') summary.cancelled = row.count;
+      else if (row._id === 'no-show') summary.noShow = row.count;
     }
 
-    return res.status(200).json({ total, count: queue.length, summary, queue });
+    return res.status(200).json({ total: summary.total, count: queue.length, summary, queue });
   } catch (error) {
     return next(error);
   }
@@ -541,7 +577,10 @@ const getDoctorAppointments = async (req, res, next) => {
     if (req.user.role === 'doctor') {
       const assignedServices = await Service.find({ doctorId: req.user.userId }).select('_id');
       const serviceIds = assignedServices.map((s) => s._id);
-      const orConditions = [{ assignedDoctorId: req.user.userId }];
+      const orConditions = [
+        { assignedDoctorId: req.user.userId },
+        { status: 'waiting' },
+      ];
       if (serviceIds.length) {
         orConditions.push({ assignedDoctorId: null, serviceId: { $in: serviceIds } });
       }
@@ -563,7 +602,8 @@ const getDoctorAppointments = async (req, res, next) => {
       .populate('customerId', 'name email phone')
       .populate('serviceId', 'serviceName department officeLocation estimatedTimeMinutes')
       .populate('assignedDoctorId', 'name email')
-      .sort({ appointmentDate: 1, tokenNumber: 1 });
+      .sort({ appointmentDate: 1, tokenNumber: 1 })
+      .lean();
 
     return res.status(200).json({ count: appointments.length, appointments });
   } catch (error) {

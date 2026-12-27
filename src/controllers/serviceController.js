@@ -28,7 +28,8 @@ const getServices = async (req, res, next) => {
         .populate('doctorId', 'name email')
         .sort({ [sortField]: sortDirection })
         .skip(parsedOffset)
-        .limit(parsedLimit),
+        .limit(parsedLimit)
+        .lean(),
       Service.countDocuments(filter),
     ]);
 

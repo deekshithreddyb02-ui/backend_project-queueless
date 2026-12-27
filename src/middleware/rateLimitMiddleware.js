@@ -5,6 +5,14 @@ const createRateLimiter = ({ windowMs = 15 * 60 * 1000, max = 20, message = 'Too
   return (req, res, next) => {
     const key = req.ip || req.socket?.remoteAddress || 'unknown';
     const now = Date.now();
+
+    // Prevent unbounded Map growth by pruning expired entries lazily.
+    if (attempts.size > 500) {
+      for (const [k, v] of attempts) {
+        if (now > v.resetAt) attempts.delete(k);
+      }
+    }
+
     const record = attempts.get(key);
 
     if (!record || now > record.resetAt) {

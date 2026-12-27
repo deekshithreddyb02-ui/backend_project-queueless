@@ -2,6 +2,7 @@ require('dotenv').config();
 const path = require('path');
 const express = require('express');
 const connectDB = require('./src/config/db');
+const seedDefaultAdmin = require('./src/config/seedAdmin');
 const { initSqlite } = require('./src/config/sqlite');
 const securityHeadersMiddleware = require('./src/middleware/securityHeadersMiddleware');
 const loggerMiddleware = require('./src/middleware/loggerMiddleware');
@@ -64,6 +65,7 @@ const PORT = process.env.PORT || 5000;
 const startServer = async () => {
   initSqlite();
   await connectDB();
+  await seedDefaultAdmin();
   app.listen(PORT, () => {
     console.log(`QueueLess server listening on port ${PORT}`);
   });

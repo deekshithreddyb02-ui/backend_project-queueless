@@ -1223,7 +1223,7 @@ const loadDoctorDashboard = async () => {
 
     const apptWrap = $('doctorAppointmentsList');
     if (!apptsData.appointments.length) {
-      apptWrap.innerHTML = '<p class="muted">No assigned patients yet.</p>';
+      apptWrap.innerHTML = '<p class="muted">No waiting or assigned patients right now.</p>';
     } else {
       apptWrap.innerHTML = apptsData.appointments
         .map(

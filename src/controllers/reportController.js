@@ -134,34 +134,45 @@ const listAuditLogs = (req, res, next) => {
   }
 };
 
-// Module 9: Admin analytics summary using MongoDB queries & counts.
+// Module 9: Admin analytics summary using MongoDB aggregation pipelines (minimal data transfer).
 const getAdminAnalytics = async (req, res, next) => {
   try {
     const dateStr = req.query.date
       ? String(req.query.date).trim()
       : new Date().toISOString().slice(0, 10);
 
-    const [
-      todayAppointments,
-      totalDoctors,
-      availableDoctors,
-      draftRx,
-      issuedRx,
-      dispensedRx,
-      lowStockMedicines,
-    ] = await Promise.all([
-      Appointment.find({ appointmentDate: dateStr }).select('status visitType').lean(),
-      User.countDocuments({ role: 'doctor', isActive: true }),
-      User.countDocuments({ role: 'doctor', isActive: true, isAvailableNow: true }),
-      Prescription.countDocuments({ status: 'draft' }),
-      Prescription.countDocuments({ status: 'issued' }),
-      Prescription.countDocuments({ status: 'dispensed' }),
-      Medicine.find({ stock: { $lte: 10 } }).select('name category stock price').sort({ stock: 1 }).limit(10).lean(),
+    const [apptAgg, doctorAgg, rxAgg, lowStockMedicines] = await Promise.all([
+      Appointment.aggregate([
+        { $match: { appointmentDate: dateStr } },
+        {
+          $group: {
+            _id: { status: '$status', visitType: { $ifNull: ['$visitType', 'OP'] } },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      User.aggregate([
+        { $match: { role: 'doctor', isActive: true } },
+        {
+          $group: {
+            _id: { $cond: ['$isAvailableNow', 'available', 'unavailable'] },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      Prescription.aggregate([
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ]),
+      Medicine.find({ stock: { $lte: 10 } })
+        .select('name category stock price')
+        .sort({ stock: 1 })
+        .limit(10)
+        .lean(),
     ]);
 
     const appointmentStats = {
       date: dateStr,
-      total: todayAppointments.length,
+      total: 0,
       waiting: 0,
       serving: 0,
       completed: 0,
@@ -171,29 +182,37 @@ const getAdminAnalytics = async (req, res, next) => {
       ipCount: 0,
     };
 
-    for (const appt of todayAppointments) {
-      if (appt.status === 'waiting') appointmentStats.waiting += 1;
-      else if (appt.status === 'serving') appointmentStats.serving += 1;
-      else if (appt.status === 'completed') appointmentStats.completed += 1;
-      else if (appt.status === 'cancelled') appointmentStats.cancelled += 1;
-      else if (appt.status === 'no-show') appointmentStats.noShow += 1;
+    for (const row of apptAgg) {
+      const c = row.count;
+      appointmentStats.total += c;
+      if (row._id.status === 'waiting') appointmentStats.waiting += c;
+      else if (row._id.status === 'serving') appointmentStats.serving += c;
+      else if (row._id.status === 'completed') appointmentStats.completed += c;
+      else if (row._id.status === 'cancelled') appointmentStats.cancelled += c;
+      else if (row._id.status === 'no-show') appointmentStats.noShow += c;
 
-      if (appt.visitType === 'IP') appointmentStats.ipCount += 1;
-      else appointmentStats.opCount += 1;
+      if (row._id.visitType === 'IP') appointmentStats.ipCount += c;
+      else appointmentStats.opCount += c;
+    }
+
+    const doctors = { total: 0, availableNow: 0, unavailable: 0 };
+    for (const row of doctorAgg) {
+      doctors.total += row.count;
+      if (row._id === 'available') doctors.availableNow = row.count;
+      else doctors.unavailable = row.count;
+    }
+
+    const prescriptions = { draft: 0, issued: 0, dispensed: 0 };
+    for (const row of rxAgg) {
+      if (row._id === 'draft') prescriptions.draft = row.count;
+      else if (row._id === 'issued') prescriptions.issued = row.count;
+      else if (row._id === 'dispensed') prescriptions.dispensed = row.count;
     }
 
     return res.status(200).json({
       appointments: appointmentStats,
-      doctors: {
-        total: totalDoctors,
-        availableNow: availableDoctors,
-        unavailable: Math.max(0, totalDoctors - availableDoctors),
-      },
-      prescriptions: {
-        draft: draftRx,
-        issued: issuedRx,
-        dispensed: dispensedRx,
-      },
+      doctors,
+      prescriptions,
       lowStockMedicines,
     });
   } catch (error) {

@@ -86,7 +86,8 @@ const listUsers = async (req, res, next) => {
         .select('-passwordHash')
         .sort({ createdAt: -1 })
         .skip(parsedOffset)
-        .limit(parsedLimit),
+        .limit(parsedLimit)
+        .lean(),
       User.countDocuments(filter),
     ]);
 
@@ -163,7 +164,8 @@ const getDoctorsAvailability = async (req, res, next) => {
   try {
     const doctors = await User.find({ role: 'doctor', isActive: true })
       .select('name email phone isAvailableNow nextAvailableAt availabilityNote')
-      .sort({ name: 1 });
+      .sort({ name: 1 })
+      .lean();
 
     return res.status(200).json({ count: doctors.length, doctors });
   } catch (error) {
