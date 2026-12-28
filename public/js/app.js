@@ -1138,7 +1138,7 @@ $('checkInForm').addEventListener('submit', async (e) => {
   }
 });
 
-// Init — require login first for all users, then land each role on its own dashboard
+// Init — require login first, sync user from DB, then land each role on its own dashboard
 if (!state.token || !state.user) {
   window.location.replace('/login');
 } else {
@@ -1150,5 +1150,16 @@ if (!state.token || !state.user) {
     doctor: 'doctor',
     admin: 'admin',
   };
-  switchTab(ROLE_DEFAULT_TAB[state.user.role] || 'services');
+  api('/api/users/me')
+    .then((data) => {
+      if (data && data.user) {
+        state.user = { ...state.user, ...data.user, id: data.user._id || data.user.id };
+        localStorage.setItem('ql_user', JSON.stringify(state.user));
+        updateAuthUI();
+      }
+      switchTab(ROLE_DEFAULT_TAB[state.user.role] || 'services');
+    })
+    .catch(() => {
+      switchTab(ROLE_DEFAULT_TAB[state.user.role] || 'services');
+    });
 }
