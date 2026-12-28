@@ -1048,6 +1048,9 @@ const loadDoctorDashboard = async () => {
     const pendingAppts = allAppts.filter((a) => a.status === 'waiting' || a.status === 'serving');
     state.doctorCompletedAppts = allAppts.filter((a) => a.status === 'completed');
 
+    if ($('docPendingCount')) $('docPendingCount').textContent = String(pendingAppts.length);
+    if ($('docCompletedCount')) $('docCompletedCount').textContent = String(state.doctorCompletedAppts.length);
+
     const apptWrap = $('doctorAppointmentsList');
     if (!pendingAppts.length) {
       apptWrap.innerHTML = '<p class="muted">No pending patients right now.</p>';
@@ -1140,6 +1143,7 @@ const formatTime12 = (hhmm) => {
 
 const renderDoctorScheduleList = (schedule) => {
   const wrap = $('docScheduleList');
+  if ($('docScheduleCount')) $('docScheduleCount').textContent = String((schedule || []).length);
   if (!wrap) return;
   if (!schedule.length) {
     wrap.innerHTML = '<div class="sched-empty">No date/time availability windows added yet. Pick a date and time range above to add one.</div>';

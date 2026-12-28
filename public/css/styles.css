@@ -1082,6 +1082,76 @@ body[class*="role-"] .btn-primary {
   .modal-card { box-shadow: none; border: 1px solid #000; }
 }
 
+/* Doctor Dashboard Redesign */
+.doc-hero {
+  background:
+    radial-gradient(420px 200px at 92% 15%, rgba(16, 185, 129, 0.25), transparent 60%),
+    linear-gradient(125deg, #0f172a 0%, #3730a3 58%, #4f46e5 100%);
+  color: #fff;
+  border-radius: 20px;
+  padding: 1.5rem 1.75rem;
+  margin-bottom: 1.35rem;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1.1rem;
+}
+
+.doc-hero h2 {
+  font-size: 1.55rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  margin-bottom: 0.2rem;
+}
+
+.doc-hero p {
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 0.9rem;
+}
+
+.doc-kpi-strip {
+  display: flex;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+}
+
+.doc-kpi {
+  min-width: 96px;
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 14px;
+  padding: 0.65rem 0.95rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+}
+
+.doc-kpi-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.doc-kpi strong {
+  font-size: 1.45rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.doc-workspace-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.25rem;
+  align-items: start;
+}
+
 /* Doctor Unified Availability & Schedule Card */
 .doc-avail-card {
   padding: 1.5rem 1.65rem;
@@ -1213,6 +1283,9 @@ body[class*="role-"] .btn-primary {
   }
   .doc-sched-grid {
     grid-template-columns: repeat(3, 1fr);
+  }
+  .doc-workspace-grid {
+    grid-template-columns: 1fr;
   }
 }
 
