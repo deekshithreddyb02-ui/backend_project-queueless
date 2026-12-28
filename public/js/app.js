@@ -1,6 +1,13 @@
+let parsedUser = null;
+try {
+  parsedUser = JSON.parse(localStorage.getItem('ql_user') || 'null');
+} catch {
+  localStorage.removeItem('ql_user');
+}
+
 const state = {
   token: localStorage.getItem('ql_token') || '',
-  user: JSON.parse(localStorage.getItem('ql_user') || 'null'),
+  user: parsedUser,
   services: [],
   doctors: [],
   doctorCompletedAppts: [],
