@@ -175,6 +175,31 @@ const populateServiceSelect = (services) => {
   }
 };
 
+const loadBookModalSlots = async () => {
+  const serviceId = $('bookServiceId').value;
+  const appointmentDate = $('bookDate').value;
+  const select = $('bookTimeSlot');
+  if (!serviceId || !appointmentDate || !select) return;
+  select.innerHTML = '<option value="">Loading 10-min slots...</option>';
+  try {
+    const data = await api(
+      `/api/appointments/slots?serviceId=${encodeURIComponent(serviceId)}&appointmentDate=${encodeURIComponent(appointmentDate)}`
+    );
+    const slots = data.slots || [];
+    select.innerHTML = slots
+      .map(
+        (s) =>
+          `<option value="${esc(s.timeSlot)}" ${s.available ? '' : 'disabled'}>${esc(s.timeSlot)}${s.available ? ' (10 min · Available)' : ' (Reserved)'}</option>`
+      )
+      .join('');
+    const firstOpen = slots.find((s) => s.available);
+    select.value = firstOpen ? firstOpen.timeSlot : '';
+  } catch (err) {
+    select.innerHTML = '<option value="">Failed to load slots</option>';
+    showToast(err.message, 'error');
+  }
+};
+
 const renderServices = (services, total) => {
   const grid = $('servicesGrid');
   if (!services.length) {
@@ -203,31 +228,6 @@ const renderServices = (services, total) => {
       </div>`
     )
     .join('');
-
-const loadBookModalSlots = async () => {
-  const serviceId = $('bookServiceId').value;
-  const appointmentDate = $('bookDate').value;
-  const select = $('bookTimeSlot');
-  if (!serviceId || !appointmentDate || !select) return;
-  select.innerHTML = '<option value="">Loading 10-min slots...</option>';
-  try {
-    const data = await api(
-      `/api/appointments/slots?serviceId=${encodeURIComponent(serviceId)}&appointmentDate=${encodeURIComponent(appointmentDate)}`
-    );
-    const slots = data.slots || [];
-    select.innerHTML = slots
-      .map(
-        (s) =>
-          `<option value="${esc(s.timeSlot)}" ${s.available ? '' : 'disabled'}>${esc(s.timeSlot)}${s.available ? ' (10 min · Available)' : ' (Reserved)'}</option>`
-      )
-      .join('');
-    const firstOpen = slots.find((s) => s.available);
-    select.value = firstOpen ? firstOpen.timeSlot : '';
-  } catch (err) {
-    select.innerHTML = '<option value="">Failed to load slots</option>';
-    showToast(err.message, 'error');
-  }
-};
 
   grid.querySelectorAll('[data-book-id]').forEach((btn) =>
     btn.addEventListener('click', () => {

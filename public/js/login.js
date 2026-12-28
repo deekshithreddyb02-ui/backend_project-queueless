@@ -27,24 +27,6 @@ const setMode = (mode) => {
   );
 };
 
-// Verify saved token before auto-redirecting to avoid expired-token redirect loops.
-const savedToken = localStorage.getItem('ql_token');
-if (savedToken && localStorage.getItem('ql_user')) {
-  fetch('/api/users/me', { headers: { Authorization: `Bearer ${savedToken}` } })
-    .then((res) => {
-      if (res.ok) {
-        window.location.replace('/');
-      } else {
-        localStorage.removeItem('ql_token');
-        localStorage.removeItem('ql_user');
-      }
-    })
-    .catch(() => {
-      localStorage.removeItem('ql_token');
-      localStorage.removeItem('ql_user');
-    });
-}
-
 const params = new URLSearchParams(window.location.search);
 if (params.get('mode') === 'register') {
   setMode('register');
