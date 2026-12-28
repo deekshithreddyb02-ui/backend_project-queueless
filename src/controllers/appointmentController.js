@@ -27,8 +27,71 @@ const generateTenMinSlots = () => {
 const TIME_SLOTS = generateTenMinSlots();
 const ALLOWED_STATUSES = ['waiting', 'serving', 'completed', 'cancelled', 'no-show'];
 const STAFF_ALLOWED_STATUSES = ['serving', 'completed', 'no-show'];
+const VALID_STATUS_TRANSITIONS = {
+  waiting: ['serving', 'completed', 'no-show'],
+  serving: ['completed', 'no-show'],
+  completed: [],
+  cancelled: [],
+  'no-show': [],
+};
 const ALLOWED_VISIT_TYPES = ['OP', 'IP'];
 const ALLOWED_SORT_FIELDS = ['tokenNumber', 'appointmentDate', 'createdAt', 'status'];
+const APP_TIMEZONE = process.env.APP_TIMEZONE || 'Asia/Kolkata';
+
+const getNowInTimezone = (timeZone = APP_TIMEZONE) => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date());
+  const map = {};
+  for (const part of parts) {
+    if (part.type !== 'literal') map[part.type] = part.value;
+  }
+  const hour = Number(map.hour) % 24;
+  const minute = Number(map.minute);
+  return {
+    date: `${map.year}-${map.month}-${map.day}`,
+    minutes: hour * 60 + minute,
+  };
+};
+
+const slotToMinutes = (slotStr) => {
+  const match = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(String(slotStr || '').trim());
+  if (!match) return null;
+  let hours = parseInt(match[1], 10);
+  const mins = parseInt(match[2], 10);
+  const period = match[3].toUpperCase();
+  if (period === 'PM' && hours !== 12) hours += 12;
+  if (period === 'AM' && hours === 12) hours = 0;
+  return hours * 60 + mins;
+};
+
+const isPastSlot = (dateStr, slotStr, timeZone = APP_TIMEZONE) => {
+  const now = getNowInTimezone(timeZone);
+  if (dateStr < now.date) return true;
+  if (dateStr > now.date) return false;
+  const slotMins = slotToMinutes(slotStr);
+  if (slotMins === null) return false;
+  return slotMins <= now.minutes;
+};
+
+const validateBookableSlot = (dateStr, slotStr) => {
+  if (!TIME_SLOTS.includes(slotStr)) {
+    return { valid: false, message: 'Please select a valid 10-minute OP time slot.' };
+  }
+  if (isPastSlot(dateStr, slotStr)) {
+    return {
+      valid: false,
+      message: `Slot ${slotStr} on ${dateStr} has already passed. Please choose an upcoming 10-minute slot.`,
+    };
+  }
+  return { valid: true };
+};
 
 // Academic case-study token allocation using countDocuments() + 1.
 // Limitation: under simultaneous bookings, two requests can read the same count; the unique compound index
@@ -81,8 +144,9 @@ const bookAppointment = async (req, res, next) => {
     const dateStr = String(appointmentDate).trim();
     const slotStr = String(timeSlot).trim();
 
-    if (!TIME_SLOTS.includes(slotStr)) {
-      return res.status(400).json({ message: 'Please select a valid 10-minute OP time slot.' });
+    const slotCheck = validateBookableSlot(dateStr, slotStr);
+    if (!slotCheck.valid) {
+      return res.status(400).json({ message: slotCheck.message });
     }
 
     // Prevent the same patient from creating duplicate active bookings with the same doctor on the same date.
@@ -423,6 +487,13 @@ const updateAppointmentStatus = async (req, res, next) => {
       }
     }
 
+    const allowedNext = VALID_STATUS_TRANSITIONS[appointment.status] || [];
+    if (!allowedNext.includes(status)) {
+      return res.status(400).json({
+        message: `Cannot change status from "${appointment.status}" to "${status}".`,
+      });
+    }
+
     appointment.status = status;
     await appointment.save();
 
@@ -461,15 +532,21 @@ const getAvailableSlots = async (req, res, next) => {
       counts[appt.timeSlot] = (counts[appt.timeSlot] || 0) + 1;
     }
 
-    const slots = TIME_SLOTS.map((timeSlot) => ({
-      timeSlot,
-      booked: counts[timeSlot] || 0,
-      available: (counts[timeSlot] || 0) === 0,
-    }));
+    const slots = TIME_SLOTS.map((timeSlot) => {
+      const booked = counts[timeSlot] || 0;
+      const past = isPastSlot(dateStr, timeSlot);
+      return {
+        timeSlot,
+        booked,
+        isPast: past,
+        available: booked === 0 && !past,
+      };
+    });
 
     return res.status(200).json({
       serviceId,
       appointmentDate: dateStr,
+      timezone: APP_TIMEZONE,
       totalSlots: slots.length,
       availableCount: slots.filter((s) => s.available).length,
       slots,
@@ -513,8 +590,9 @@ const bookSpotAppointment = async (req, res, next) => {
     }
 
     const slotStr = String(timeSlot).trim();
-    if (!TIME_SLOTS.includes(slotStr)) {
-      return res.status(400).json({ message: 'Please select a valid 10-minute OP time slot.' });
+    const slotCheck = validateBookableSlot(dateStr, slotStr);
+    if (!slotCheck.valid) {
+      return res.status(400).json({ message: slotCheck.message });
     }
 
     const existingPatientBooking = await Appointment.findOne({
@@ -655,7 +733,7 @@ const checkInAppointment = async (req, res, next) => {
 
 const getDoctorAppointments = async (req, res, next) => {
   try {
-    const { appointmentDate, status } = req.query;
+    const { appointmentDate, status, statusGroup, limit = 50, offset = 0 } = req.query;
     const filter = {};
 
     if (req.user.role === 'doctor') {
@@ -672,7 +750,11 @@ const getDoctorAppointments = async (req, res, next) => {
     }
 
     if (appointmentDate) {
-      filter.appointmentDate = String(appointmentDate).trim();
+      const dateStr = String(appointmentDate).trim();
+      if (!DATE_REGEX.test(dateStr)) {
+        return res.status(400).json({ message: 'appointmentDate must be in YYYY-MM-DD format.' });
+      }
+      filter.appointmentDate = dateStr;
     }
 
     if (status) {
@@ -680,16 +762,33 @@ const getDoctorAppointments = async (req, res, next) => {
         return res.status(400).json({ message: `status must be one of: ${ALLOWED_STATUSES.join(', ')}.` });
       }
       filter.status = String(status);
+    } else if (statusGroup === 'pending') {
+      filter.status = { $in: ['waiting', 'serving'] };
     }
 
-    const appointments = await Appointment.find(filter)
-      .populate('customerId', 'name email phone')
-      .populate('serviceId', 'serviceName department officeLocation estimatedTimeMinutes')
-      .populate('assignedDoctorId', 'name email')
-      .sort({ appointmentDate: 1, tokenNumber: 1 })
-      .lean();
+    const parsedLimit = Math.max(1, Math.min(parseInt(limit, 10) || 50, 100));
+    const parsedOffset = Math.max(0, parseInt(offset, 10) || 0);
 
-    return res.status(200).json({ count: appointments.length, appointments });
+    const [appointments, total] = await Promise.all([
+      Appointment.find(filter)
+        .populate('customerId', 'name email phone')
+        .populate('serviceId', 'serviceName department officeLocation estimatedTimeMinutes')
+        .populate('assignedDoctorId', 'name email')
+        .sort({ appointmentDate: status === 'completed' ? -1 : 1, tokenNumber: 1, _id: 1 })
+        .skip(parsedOffset)
+        .limit(parsedLimit)
+        .lean(),
+      Appointment.countDocuments(filter),
+    ]);
+
+    return res.status(200).json({
+      total,
+      count: appointments.length,
+      limit: parsedLimit,
+      offset: parsedOffset,
+      hasMore: parsedOffset + appointments.length < total,
+      appointments,
+    });
   } catch (error) {
     return next(error);
   }

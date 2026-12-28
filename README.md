@@ -41,10 +41,10 @@ A lean, production-ready **Node.js + Express + MongoDB Atlas** backend for manag
 3. `npm start` (or `npm run dev` with `nodemon`).
 4. `npm run check` — runs syntax validation across `server.js`, `src/`, and `public/js/`.
 
-## Demo Accounts (Auto-Seeded on Startup)
-- **Patient:** `patient@queueless.demo` / `DemoPass@123`
-- **Doctor:** `doctor@queueless.demo` / `DemoPass@123`
-- **Admin:** `admin@queueless.demo` / `DemoPass@123` *(or your `ADMIN_EMAIL` / `ADMIN_PASSWORD`)*
+## First-Run Bootstrap & Opt-In Demo Data
+Startup initialization (`src/config/seedAdmin.js`) is **non-destructive**: it never changes existing users' roles, reactivates inactive accounts, resets passwords, or adds sample services to a non-empty database.
+- **Initial Admin Bootstrap:** Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (plus optional `ADMIN_NAME`, `ADMIN_PHONE`). An admin is created **only** if no admin account exists yet.
+- **Demo Data (Opt-In Only):** Set `SEED_DEMO_DATA=true` and `DEMO_PASSWORD=<your-password>` to create missing demo Patient/Doctor accounts and sample OP clinics on an empty database. Leave `SEED_DEMO_DATA=false` (default) in production.
 
 ## Key API Routes
 - **Health:** `GET /api/health`

@@ -2,86 +2,86 @@ const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const Service = require('../models/Service');
 
-// Ensures Admin and Demo accounts (Patient, Doctor, Admin) always exist on local & Render deploys.
+// Non-destructive startup bootstrap:
+// 1. Never modifies, promotes, reactivates, or resets passwords for existing users.
+// 2. Bootstraps the first admin ONLY when ADMIN_EMAIL & ADMIN_PASSWORD are explicitly set and no admin exists.
+// 3. Seeds demo accounts/sample services ONLY when SEED_DEMO_DATA=true (and DEMO_PASSWORD is set for demo users).
 const seedDefaultAdmin = async () => {
-  const adminEmail = (process.env.ADMIN_EMAIL || 'admin@queueless.demo').trim().toLowerCase();
-  const adminPassword = process.env.ADMIN_PASSWORD || 'DemoPass@123';
+  const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+  const adminPassword = process.env.ADMIN_PASSWORD || '';
   const adminName = (process.env.ADMIN_NAME || 'QueueLess Admin').trim();
-  const adminPhone = (process.env.ADMIN_PHONE || '9999999999').trim();
+  const adminPhone = (process.env.ADMIN_PHONE || '0000000000').trim();
 
-  const demoPasswordHash = await bcrypt.hash('DemoPass@123', 10);
+  if (adminEmail && adminPassword) {
+    const [adminCount, existingByEmail] = await Promise.all([
+      User.countDocuments({ role: 'admin' }),
+      User.findOne({ email: adminEmail }).select('_id').lean(),
+    ]);
 
-  const accounts = [
-    {
-      name: adminName,
-      email: adminEmail,
-      phone: adminPhone,
-      passwordHash: await bcrypt.hash(String(adminPassword), 10),
-      role: 'admin',
-      isAvailableNow: false,
-      resetPassword: false,
-    },
-    {
-      name: 'Dr. Ananya Rao',
-      email: 'doctor@queueless.demo',
-      phone: '9876500002',
-      passwordHash: demoPasswordHash,
-      role: 'doctor',
-      isAvailableNow: true,
-      resetPassword: true,
-    },
-    {
-      name: 'Demo Patient',
-      email: 'patient@queueless.demo',
-      phone: '9876500001',
-      passwordHash: demoPasswordHash,
-      role: 'customer',
-      isAvailableNow: false,
-      resetPassword: true,
-    },
-  ];
-
-  for (const acc of accounts) {
-    const existing = await User.findOne({ email: acc.email });
-    if (!existing) {
+    if (adminCount === 0 && !existingByEmail) {
+      const passwordHash = await bcrypt.hash(String(adminPassword), 10);
       await User.create({
-        name: acc.name,
-        email: acc.email,
-        phone: acc.phone,
-        passwordHash: acc.passwordHash,
-        role: acc.role,
+        name: adminName,
+        email: adminEmail,
+        phone: adminPhone,
+        passwordHash,
+        role: 'admin',
         isActive: true,
-        isAvailableNow: acc.isAvailableNow,
+        isAvailableNow: false,
       });
-      console.log(`Seeded ${acc.role} account: ${acc.email}`);
-    } else {
-      let dirty = false;
-      if (existing.role !== acc.role) {
-        existing.role = acc.role;
-        dirty = true;
-      }
-      if (!existing.isActive) {
-        existing.isActive = true;
-        dirty = true;
-      }
-      if (acc.resetPassword) {
-        const matches = await bcrypt.compare('DemoPass@123', existing.passwordHash);
-        if (!matches) {
-          existing.passwordHash = acc.passwordHash;
-          dirty = true;
+      console.log(`Bootstrapped initial admin account: ${adminEmail}`);
+    }
+  }
+
+  if (process.env.SEED_DEMO_DATA !== 'true') {
+    return;
+  }
+
+  const demoPassword = process.env.DEMO_PASSWORD || '';
+  if (demoPassword) {
+    const demoAccounts = [
+      {
+        name: 'Dr. Ananya Rao',
+        email: 'doctor@queueless.demo',
+        phone: '9876500002',
+        role: 'doctor',
+        isAvailableNow: true,
+      },
+      {
+        name: 'Demo Patient',
+        email: 'patient@queueless.demo',
+        phone: '9876500001',
+        role: 'customer',
+        isAvailableNow: false,
+      },
+    ];
+
+    let demoPasswordHash = null;
+    for (const acc of demoAccounts) {
+      const existing = await User.findOne({ email: acc.email }).select('_id').lean();
+      if (!existing) {
+        if (!demoPasswordHash) {
+          demoPasswordHash = await bcrypt.hash(String(demoPassword), 10);
         }
-      }
-      if (dirty) {
-        await existing.save();
-        console.log(`Synced ${acc.role} account: ${acc.email}`);
+        await User.create({
+          name: acc.name,
+          email: acc.email,
+          phone: acc.phone,
+          passwordHash: demoPasswordHash,
+          role: acc.role,
+          isActive: true,
+          isAvailableNow: acc.isAvailableNow,
+        });
+        console.log(`Seeded opt-in demo ${acc.role} account: ${acc.email}`);
       }
     }
   }
 
-  // Ensure default Doctor / OP clinics exist if the database has no services yet.
   const serviceCount = await Service.countDocuments();
   if (serviceCount === 0) {
-    const doctorUser = await User.findOne({ email: 'doctor@queueless.demo' }).select('_id');
+    const doctorUser = await User.findOne({ email: 'doctor@queueless.demo', role: 'doctor' })
+      .select('_id')
+      .lean();
     await Service.insertMany([
       {
         serviceName: 'Dr. Ananya Rao — General OP',
@@ -102,7 +102,7 @@ const seedDefaultAdmin = async () => {
         isActive: true,
       },
     ]);
-    console.log('Seeded default Doctor / OP clinics.');
+    console.log('Seeded opt-in sample Doctor / OP clinics.');
   }
 };
 

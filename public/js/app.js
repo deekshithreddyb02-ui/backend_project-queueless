@@ -11,6 +11,9 @@ const state = {
   services: [],
   doctors: [],
   doctorCompletedAppts: [],
+  docPageSize: 20,
+  docPendingOffset: 0,
+  docCompletedOffset: 0,
   svcOffset: 0,
   svcLimit: 6,
 };
@@ -175,6 +178,29 @@ const populateServiceSelect = (services) => {
   }
 };
 
+const APP_TIMEZONE = 'Asia/Kolkata';
+const getAppToday = () => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: APP_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const map = {};
+  for (const part of parts) {
+    if (part.type !== 'literal') map[part.type] = part.value;
+  }
+  return `${map.year}-${map.month}-${map.day}`;
+};
+
+const VALID_STATUS_TRANSITIONS = {
+  waiting: ['serving', 'completed', 'no-show'],
+  serving: ['completed', 'no-show'],
+  completed: [],
+  cancelled: [],
+  'no-show': [],
+};
+
 const loadBookModalSlots = async () => {
   const serviceId = $('bookServiceId').value;
   const appointmentDate = $('bookDate').value;
@@ -187,10 +213,10 @@ const loadBookModalSlots = async () => {
     );
     const slots = data.slots || [];
     select.innerHTML = slots
-      .map(
-        (s) =>
-          `<option value="${esc(s.timeSlot)}" ${s.available ? '' : 'disabled'}>${esc(s.timeSlot)}${s.available ? ' (10 min · Available)' : ' (Reserved)'}</option>`
-      )
+      .map((s) => {
+        const suffix = s.available ? ' (10 min · Available)' : s.isPast ? ' (Past)' : ' (Reserved)';
+        return `<option value="${esc(s.timeSlot)}" ${s.available ? '' : 'disabled'}>${esc(s.timeSlot)}${suffix}</option>`;
+      })
       .join('');
     const firstOpen = slots.find((s) => s.available);
     select.value = firstOpen ? firstOpen.timeSlot : '';
@@ -237,7 +263,9 @@ const renderServices = (services, total) => {
       }
       $('bookServiceId').value = btn.dataset.bookId;
       $('bookServiceInfo').textContent = `Doctor / OP: ${btn.dataset.bookName}`;
-      $('bookDate').value = new Date().toISOString().slice(0, 10);
+      const today = getAppToday();
+      $('bookDate').min = today;
+      $('bookDate').value = today;
       $('bookModal').classList.remove('hidden');
       loadBookModalSlots();
     })
@@ -525,6 +553,23 @@ const loadStaffQueue = async () => {
                 `<option value="${esc(d._id)}" ${String(currentDocId) === String(d._id) ? 'selected' : ''}>${esc(d.name)}${d.isAvailableNow ? ' (Available)' : d.nextAvailableAt ? ` (${esc(d.nextAvailableAt)})` : ' (Away)'}</option>`
             )
             .join('');
+        const allowedNext = VALID_STATUS_TRANSITIONS[a.status] || [];
+        const isTerminal = allowedNext.length === 0;
+        const actionButtons = [
+          !a.isCheckedIn && a.status === 'waiting'
+            ? `<button class="btn btn-primary btn-sm" data-checkin-id="${esc(a._id)}">Check In</button>`
+            : '',
+          allowedNext.includes('serving')
+            ? `<button class="btn btn-outline btn-sm" data-status-id="${esc(a._id)}" data-status="serving">Serving</button>`
+            : '',
+          allowedNext.includes('completed')
+            ? `<button class="btn btn-success btn-sm" data-status-id="${esc(a._id)}" data-status="completed">Done</button>`
+            : '',
+          allowedNext.includes('no-show')
+            ? `<button class="btn btn-danger btn-sm" data-status-id="${esc(a._id)}" data-status="no-show">No-Show</button>`
+            : '',
+        ].filter(Boolean).join('');
+
         return `
         <tr>
           <td><strong>#${esc(a.tokenNumber)}</strong><br><span class="pill" style="font-size:0.7rem;">${esc(a.visitType || 'OP')}</span></td>
@@ -532,21 +577,16 @@ const loadStaffQueue = async () => {
           <td>${esc(a.serviceId?.serviceName || 'Service')}</td>
           <td>
             <div class="btn-row" style="align-items:center;">
-              <select data-assign-doc-select="${esc(a._id)}" aria-label="Assign doctor" style="min-width:155px; padding:0.3rem 0.45rem; font-size:0.8rem;">
+              <select data-assign-doc-select="${esc(a._id)}" aria-label="Assign doctor" ${isTerminal ? 'disabled' : ''} style="min-width:155px; padding:0.3rem 0.45rem; font-size:0.8rem;">
                 ${docOptions}
               </select>
-              <button class="btn btn-outline btn-sm" data-assign-doc-btn="${esc(a._id)}">Assign</button>
+              ${isTerminal ? '' : `<button class="btn btn-outline btn-sm" data-assign-doc-btn="${esc(a._id)}">Assign</button>`}
             </div>
           </td>
           <td>${esc(a.appointmentDate)}<br><span class="muted" style="font-size:0.78rem;">${esc(a.timeSlot)}</span></td>
           <td><span class="pill status-${esc(a.status)}">${esc(a.status)}</span>${a.isCheckedIn ? '<br><span class="pill status-completed" style="font-size:0.68rem;">Checked In</span>' : ''}</td>
           <td>
-            <div class="btn-row">
-              ${!a.isCheckedIn && a.status === 'waiting' ? `<button class="btn btn-primary btn-sm" data-checkin-id="${esc(a._id)}">Check In</button>` : ''}
-              <button class="btn btn-outline btn-sm" data-status-id="${esc(a._id)}" data-status="serving">Serving</button>
-              <button class="btn btn-success btn-sm" data-status-id="${esc(a._id)}" data-status="completed">Done</button>
-              <button class="btn btn-danger btn-sm" data-status-id="${esc(a._id)}" data-status="no-show">No-Show</button>
-            </div>
+            ${actionButtons ? `<div class="btn-row">${actionButtons}</div>` : '<span class="muted" style="font-size:0.8rem;">No actions</span>'}
           </td>
         </tr>`;
       })
@@ -925,22 +965,23 @@ const loadAvailableSlots = async () => {
     const data = await api(`/api/admin/slots?serviceId=${encodeURIComponent(serviceId)}&appointmentDate=${encodeURIComponent(appointmentDate)}`);
     const grid = $('slotsGrid');
     grid.innerHTML = data.slots
-      .map(
-        (s) => `
+      .map((s) => {
+        const label = s.available ? 'Empty (10 min)' : s.isPast ? 'Past' : 'Reserved';
+        return `
         <button type="button" class="slot-btn ${s.available ? 'empty' : 'booked'}" data-pick-slot="${esc(s.timeSlot)}" ${s.available ? '' : 'disabled'}>
           ${esc(s.timeSlot)}<br>
-          <span style="font-size:0.75rem; font-weight:500;">${s.available ? 'Empty (10 min)' : 'Reserved'}</span>
-        </button>`
-      )
+          <span style="font-size:0.75rem; font-weight:500;">${label}</span>
+        </button>`;
+      })
       .join('');
 
     const spotSelect = $('spotTimeSlot');
     if (spotSelect) {
       spotSelect.innerHTML = data.slots
-        .map(
-          (s) =>
-            `<option value="${esc(s.timeSlot)}" ${s.available ? '' : 'disabled'}>${esc(s.timeSlot)}${s.available ? ' (Available)' : ' (Reserved)'}</option>`
-        )
+        .map((s) => {
+          const suffix = s.available ? ' (Available)' : s.isPast ? ' (Past)' : ' (Reserved)';
+          return `<option value="${esc(s.timeSlot)}" ${s.available ? '' : 'disabled'}>${esc(s.timeSlot)}${suffix}</option>`;
+        })
         .join('');
       const firstOpen = data.slots.find((s) => s.available);
       spotSelect.value = firstOpen ? firstOpen.timeSlot : '';
@@ -1009,21 +1050,43 @@ const openPassModal = async (appointmentId) => {
   }
 };
 
-const renderCompletedOpList = () => {
+const renderPager = (containerId, offset, count, total, limit, onPrev, onNext) => {
+  const pager = $(containerId);
+  if (!pager) return;
+  if (total <= limit && offset === 0) {
+    pager.innerHTML = total ? `<span class="muted" style="font-size:0.8rem;">Showing ${total} of ${total}</span>` : '';
+    return;
+  }
+  const start = total ? offset + 1 : 0;
+  const end = Math.min(offset + count, total);
+  const prevDisabled = offset <= 0 ? 'disabled' : '';
+  const nextDisabled = offset + count >= total ? 'disabled' : '';
+  pager.innerHTML = `
+    <button type="button" class="btn btn-outline btn-sm" data-pager-prev ${prevDisabled}>Previous</button>
+    <span class="muted" style="align-self:center; font-size:0.8rem;">Showing ${start}-${end} of ${total}</span>
+    <button type="button" class="btn btn-outline btn-sm" data-pager-next ${nextDisabled}>Next</button>
+  `;
+  const prevBtn = pager.querySelector('[data-pager-prev]');
+  const nextBtn = pager.querySelector('[data-pager-next]');
+  if (prevBtn) prevBtn.addEventListener('click', onPrev);
+  if (nextBtn) nextBtn.addEventListener('click', onNext);
+};
+
+const renderCompletedOpList = (completedAppts = state.doctorCompletedAppts || [], total = completedAppts.length) => {
   const wrap = $('completedOpList');
   if (!wrap) return;
   const dateFilter = $('completedOpDate') ? $('completedOpDate').value : '';
-  const allCompleted = state.doctorCompletedAppts || [];
-  const filtered = dateFilter
-    ? allCompleted.filter((a) => a.appointmentDate === dateFilter)
-    : allCompleted;
+  state.doctorCompletedAppts = completedAppts;
 
-  if (!filtered.length) {
+  if ($('docCompletedCount')) $('docCompletedCount').textContent = String(total);
+
+  if (!completedAppts.length) {
     wrap.innerHTML = `<p class="muted">${dateFilter ? `No completed OPs on ${esc(dateFilter)}.` : 'No completed OPs yet.'}</p>`;
+    renderPager('doctorCompletedPager', 0, 0, 0, state.docPageSize, () => {}, () => {});
     return;
   }
 
-  wrap.innerHTML = filtered
+  wrap.innerHTML = completedAppts
     .map(
       (a) => `
       <div class="patient-card" style="cursor:default;">
@@ -1035,59 +1098,147 @@ const renderCompletedOpList = () => {
       </div>`
     )
     .join('');
+
+  renderPager(
+    'doctorCompletedPager',
+    state.docCompletedOffset,
+    completedAppts.length,
+    total,
+    state.docPageSize,
+    () => {
+      state.docCompletedOffset = Math.max(0, state.docCompletedOffset - state.docPageSize);
+      refreshDoctorQueueOnly();
+    },
+    () => {
+      state.docCompletedOffset += state.docPageSize;
+      refreshDoctorQueueOnly();
+    }
+  );
+};
+
+let doctorQueueInFlight = false;
+let doctorQueuePendingRefresh = false;
+
+const renderDoctorPendingQueue = (pendingAppts, total) => {
+  if ($('docPendingCount')) $('docPendingCount').textContent = String(total);
+
+  const apptWrap = $('doctorAppointmentsList');
+  if (!apptWrap) return;
+
+  if (!pendingAppts.length) {
+    apptWrap.innerHTML = '<p class="muted">No pending patients right now.</p>';
+    renderPager('doctorPendingPager', 0, 0, 0, state.docPageSize, () => {}, () => {});
+    return;
+  }
+
+  apptWrap.innerHTML = pendingAppts
+    .map(
+      (a) => `
+      <div class="patient-card" style="cursor:default;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+          <strong>#${esc(a.tokenNumber)} — ${esc(a.customerId?.name || 'Patient')}</strong>
+          <span class="pill status-${esc(a.status)}">${esc(a.status)}</span>
+        </div>
+        <div class="muted" style="font-size:0.8rem; margin-top:0.25rem;">${esc(a.appointmentDate)} · ${esc(a.timeSlot)} · ${esc(a.visitType || 'OP')}${a.isCheckedIn ? ' · Checked In' : ''}</div>
+        <div class="btn-row" style="margin-top:0.55rem;">
+          <button type="button" class="btn btn-success btn-sm" data-doc-done="${esc(a._id)}">Complete</button>
+        </div>
+      </div>`
+    )
+    .join('');
+
+  apptWrap.querySelectorAll('[data-doc-done]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      try {
+        await api(`/api/doctor/appointments/${btn.dataset.docDone}/status`, {
+          method: 'PUT',
+          body: JSON.stringify({ status: 'completed' }),
+        });
+        showToast('Consultation marked completed.', 'success');
+        refreshDoctorQueueOnly();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    })
+  );
+
+  renderPager(
+    'doctorPendingPager',
+    state.docPendingOffset,
+    pendingAppts.length,
+    total,
+    state.docPageSize,
+    () => {
+      state.docPendingOffset = Math.max(0, state.docPendingOffset - state.docPageSize);
+      refreshDoctorQueueOnly();
+    },
+    () => {
+      state.docPendingOffset += state.docPageSize;
+      refreshDoctorQueueOnly();
+    }
+  );
+};
+
+const fetchDoctorQueues = async () => {
+  const pendingParams = new URLSearchParams({
+    statusGroup: 'pending',
+    limit: String(state.docPageSize),
+    offset: String(state.docPendingOffset),
+  });
+  const completedParams = new URLSearchParams({
+    status: 'completed',
+    limit: String(state.docPageSize),
+    offset: String(state.docCompletedOffset),
+  });
+  const dateFilter = $('completedOpDate') ? $('completedOpDate').value : '';
+  if (dateFilter) completedParams.set('appointmentDate', dateFilter);
+
+  const [pendingData, completedData] = await Promise.all([
+    api(`/api/doctor/appointments?${pendingParams.toString()}`),
+    api(`/api/doctor/appointments?${completedParams.toString()}`),
+  ]);
+
+  // If the current page became empty after completions/cancellations, step back once.
+  if (pendingData.appointments.length === 0 && state.docPendingOffset > 0 && pendingData.total > 0) {
+    state.docPendingOffset = Math.max(0, state.docPendingOffset - state.docPageSize);
+    return fetchDoctorQueues();
+  }
+  if (completedData.appointments.length === 0 && state.docCompletedOffset > 0 && completedData.total > 0) {
+    state.docCompletedOffset = Math.max(0, state.docCompletedOffset - state.docPageSize);
+    return fetchDoctorQueues();
+  }
+
+  renderDoctorPendingQueue(pendingData.appointments || [], pendingData.total ?? (pendingData.appointments || []).length);
+  renderCompletedOpList(completedData.appointments || [], completedData.total ?? (completedData.appointments || []).length);
+};
+
+const refreshDoctorQueueOnly = async () => {
+  if (!state.token || !state.user || state.user.role !== 'doctor') return;
+  if (doctorQueueInFlight) {
+    doctorQueuePendingRefresh = true;
+    return;
+  }
+  doctorQueueInFlight = true;
+  try {
+    do {
+      doctorQueuePendingRefresh = false;
+      try {
+        await fetchDoctorQueues();
+      } catch (err) {
+        // Keep silent on background poll to avoid disrupting doctor's active work.
+      }
+    } while (doctorQueuePendingRefresh && state.token && state.user && state.user.role === 'doctor');
+  } finally {
+    doctorQueueInFlight = false;
+  }
 };
 
 const loadDoctorDashboard = async () => {
   try {
-    const [apptsData] = await Promise.all([
-      api('/api/doctor/appointments'),
+    await Promise.all([
+      fetchDoctorQueues(),
       loadDoctorsAvailability(),
     ]);
-
-    const allAppts = apptsData.appointments || [];
-    const pendingAppts = allAppts.filter((a) => a.status === 'waiting' || a.status === 'serving');
-    state.doctorCompletedAppts = allAppts.filter((a) => a.status === 'completed');
-
-    if ($('docPendingCount')) $('docPendingCount').textContent = String(pendingAppts.length);
-    if ($('docCompletedCount')) $('docCompletedCount').textContent = String(state.doctorCompletedAppts.length);
-
-    const apptWrap = $('doctorAppointmentsList');
-    if (!pendingAppts.length) {
-      apptWrap.innerHTML = '<p class="muted">No pending patients right now.</p>';
-    } else {
-      apptWrap.innerHTML = pendingAppts
-        .map(
-          (a) => `
-          <div class="patient-card" style="cursor:default;">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
-              <strong>#${esc(a.tokenNumber)} — ${esc(a.customerId?.name || 'Patient')}</strong>
-              <span class="pill status-${esc(a.status)}">${esc(a.status)}</span>
-            </div>
-            <div class="muted" style="font-size:0.8rem; margin-top:0.25rem;">${esc(a.appointmentDate)} · ${esc(a.timeSlot)} · ${esc(a.visitType || 'OP')}${a.isCheckedIn ? ' · Checked In' : ''}</div>
-            <div class="btn-row" style="margin-top:0.55rem;">
-              <button type="button" class="btn btn-success btn-sm" data-doc-done="${esc(a._id)}">Complete</button>
-            </div>
-          </div>`
-        )
-        .join('');
-
-      apptWrap.querySelectorAll('[data-doc-done]').forEach((btn) =>
-        btn.addEventListener('click', async () => {
-          try {
-            await api(`/api/doctor/appointments/${btn.dataset.docDone}/status`, {
-              method: 'PUT',
-              body: JSON.stringify({ status: 'completed' }),
-            });
-            showToast('Consultation marked completed.', 'success');
-            loadDoctorDashboard();
-          } catch (err) {
-            showToast(err.message, 'error');
-          }
-        })
-      );
-    }
-
-    renderCompletedOpList();
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -1095,11 +1246,17 @@ const loadDoctorDashboard = async () => {
 
 $('closePassBtn').addEventListener('click', () => $('passModal').classList.add('hidden'));
 $('refreshDocApptsBtn').addEventListener('click', loadDoctorDashboard);
-if ($('completedOpDate')) $('completedOpDate').addEventListener('change', renderCompletedOpList);
+if ($('completedOpDate')) {
+  $('completedOpDate').addEventListener('change', () => {
+    state.docCompletedOffset = 0;
+    refreshDoctorQueueOnly();
+  });
+}
 if ($('clearCompletedDateBtn')) {
   $('clearCompletedDateBtn').addEventListener('click', () => {
     if ($('completedOpDate')) $('completedOpDate').value = '';
-    renderCompletedOpList();
+    state.docCompletedOffset = 0;
+    refreshDoctorQueueOnly();
   });
 }
 if ($('refreshQueueAvailBtn')) $('refreshQueueAvailBtn').addEventListener('click', loadDoctorsAvailability);
@@ -1227,6 +1384,23 @@ $('checkInForm').addEventListener('submit', async (e) => {
   }
 });
 
+// Auto-refresh doctor's pending/completed queues every 10s without touching availability form inputs.
+setInterval(() => {
+  if (document.visibilityState !== 'visible') return;
+  const docTab = $('tab-doctor');
+  if (state.user && state.user.role === 'doctor' && docTab && !docTab.classList.contains('hidden')) {
+    refreshDoctorQueueOnly();
+  }
+}, 10000);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  const docTab = $('tab-doctor');
+  if (state.user && state.user.role === 'doctor' && docTab && !docTab.classList.contains('hidden')) {
+    refreshDoctorQueueOnly();
+  }
+});
+
 // Re-evaluate live doctor status badge every 30s so schedule windows flip automatically.
 setInterval(() => {
   if (!state.doctors.length) return;
@@ -1242,9 +1416,10 @@ setInterval(() => {
 if (!state.token || !state.user) {
   window.location.replace('/login');
 } else {
-  $('queueDate').value = new Date().toISOString().slice(0, 10);
-  if ($('slotDate')) $('slotDate').value = new Date().toISOString().slice(0, 10);
-  if ($('docSchedDate')) $('docSchedDate').value = new Date().toISOString().slice(0, 10);
+  const todayStr = getAppToday();
+  $('queueDate').value = todayStr;
+  if ($('slotDate')) $('slotDate').value = todayStr;
+  if ($('docSchedDate')) $('docSchedDate').value = todayStr;
   updateAuthUI();
   const ROLE_DEFAULT_TAB = {
     customer: 'services',
