@@ -1,34 +1,81 @@
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 
-// Ensures one admin account always exists (safe & idempotent for local dev and Render deploys).
+// Ensures Admin and Demo accounts (Patient, Doctor, Admin) always exist on local & Render deploys.
 const seedDefaultAdmin = async () => {
-  const email = (process.env.ADMIN_EMAIL || 'admin@queueless.demo').trim().toLowerCase();
-  const password = process.env.ADMIN_PASSWORD || 'DemoPass@123';
-  const name = (process.env.ADMIN_NAME || 'QueueLess Admin').trim();
-  const phone = (process.env.ADMIN_PHONE || '9999999999').trim();
+  const adminEmail = (process.env.ADMIN_EMAIL || 'admin@queueless.demo').trim().toLowerCase();
+  const adminPassword = process.env.ADMIN_PASSWORD || 'DemoPass@123';
+  const adminName = (process.env.ADMIN_NAME || 'QueueLess Admin').trim();
+  const adminPhone = (process.env.ADMIN_PHONE || '9999999999').trim();
 
-  const existing = await User.findOne({ email });
-  if (existing) {
-    if (existing.role !== 'admin' || !existing.isActive) {
-      existing.role = 'admin';
-      existing.isActive = true;
-      await existing.save();
+  const demoPasswordHash = await bcrypt.hash('DemoPass@123', 10);
+
+  const accounts = [
+    {
+      name: adminName,
+      email: adminEmail,
+      phone: adminPhone,
+      passwordHash: await bcrypt.hash(String(adminPassword), 10),
+      role: 'admin',
+      isAvailableNow: false,
+      resetPassword: false,
+    },
+    {
+      name: 'Dr. Ananya Rao',
+      email: 'doctor@queueless.demo',
+      phone: '9876500002',
+      passwordHash: demoPasswordHash,
+      role: 'doctor',
+      isAvailableNow: true,
+      resetPassword: true,
+    },
+    {
+      name: 'Demo Patient',
+      email: 'patient@queueless.demo',
+      phone: '9876500001',
+      passwordHash: demoPasswordHash,
+      role: 'customer',
+      isAvailableNow: false,
+      resetPassword: true,
+    },
+  ];
+
+  for (const acc of accounts) {
+    const existing = await User.findOne({ email: acc.email });
+    if (!existing) {
+      await User.create({
+        name: acc.name,
+        email: acc.email,
+        phone: acc.phone,
+        passwordHash: acc.passwordHash,
+        role: acc.role,
+        isActive: true,
+        isAvailableNow: acc.isAvailableNow,
+      });
+      console.log(`Seeded ${acc.role} account: ${acc.email}`);
+    } else {
+      let dirty = false;
+      if (existing.role !== acc.role) {
+        existing.role = acc.role;
+        dirty = true;
+      }
+      if (!existing.isActive) {
+        existing.isActive = true;
+        dirty = true;
+      }
+      if (acc.resetPassword) {
+        const matches = await bcrypt.compare('DemoPass@123', existing.passwordHash);
+        if (!matches) {
+          existing.passwordHash = acc.passwordHash;
+          dirty = true;
+        }
+      }
+      if (dirty) {
+        await existing.save();
+        console.log(`Synced ${acc.role} account: ${acc.email}`);
+      }
     }
-    return;
   }
-
-  const passwordHash = await bcrypt.hash(String(password), 10);
-  await User.create({
-    name,
-    email,
-    phone,
-    passwordHash,
-    role: 'admin',
-    isActive: true,
-  });
-
-  console.log(`Default admin account ready: ${email}`);
 };
 
 module.exports = seedDefaultAdmin;
