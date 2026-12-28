@@ -46,6 +46,21 @@ const userSchema = new mongoose.Schema(
       default: '',
       trim: true,
     },
+    availabilitySchedule: {
+      type: [
+        new mongoose.Schema(
+          {
+            date: { type: String, required: true, trim: true },
+            fromTime: { type: String, required: true, trim: true },
+            toTime: { type: String, required: true, trim: true },
+            status: { type: String, enum: ['available', 'unavailable'], default: 'unavailable' },
+            note: { type: String, default: '', trim: true },
+          },
+          { _id: true }
+        ),
+      ],
+      default: [],
+    },
   },
   { timestamps: true }
 );

@@ -4,7 +4,6 @@ const mongoose = require('mongoose');
 const Appointment = require('../models/Appointment');
 const User = require('../models/User');
 const { getLogFilePath } = require('../utils/fileLogger');
-const { getAuditLogs } = require('../config/sqlite');
 
 const escapeCsvField = (value) => {
   const str = value === undefined || value === null ? '' : String(value);
@@ -121,17 +120,6 @@ const streamLogs = (req, res, next) => {
   });
 };
 
-// Module 2: Return SQLite audit log records (admin only).
-const listAuditLogs = (req, res, next) => {
-  try {
-    const { action = '', limit = 50 } = req.query;
-    const logs = getAuditLogs({ action: String(action).trim(), limit });
-    return res.status(200).json({ count: logs.length, logs });
-  } catch (error) {
-    return next(error);
-  }
-};
-
 // Module 9: Admin analytics summary using MongoDB aggregation pipelines (minimal data transfer).
 const getAdminAnalytics = async (req, res, next) => {
   try {
@@ -201,4 +189,4 @@ const getAdminAnalytics = async (req, res, next) => {
   }
 };
 
-module.exports = { exportAppointmentsCsv, streamLogs, listAuditLogs, getAdminAnalytics };
+module.exports = { exportAppointmentsCsv, streamLogs, getAdminAnalytics };

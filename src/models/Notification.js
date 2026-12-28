@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 
-// Module 8: Mongoose schema for in-app notifications (appointment, queue, doctor, prescription alerts).
+// Module 8: Mongoose schema for in-app notifications (appointment, queue, doctor alerts).
 const notificationSchema = new mongoose.Schema(
   {
     userId: {
@@ -20,7 +20,7 @@ const notificationSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ['appointment', 'doctor', 'prescription', 'queue', 'system'],
+      enum: ['appointment', 'doctor', 'queue', 'system'],
       default: 'system',
     },
     relatedId: {

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>QueueLess — Hospital OP Appointments</title>
-  <link rel="stylesheet" href="/css/styles.css?v=2" />
+  <link rel="stylesheet" href="/css/styles.css?v=3" />
 </head>
 <body>
   <div class="app-shell">
@@ -121,23 +121,71 @@
         <h2>Doctor Dashboard</h2>
         <p class="muted">Update your availability status and view all waiting patients plus your assigned consultations.</p>
       </div>
-      <div class="card" style="margin-bottom: 1.25rem;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.65rem;">
-          <h3 style="margin:0;">My Availability Status</h3>
+      <div class="card doc-avail-card" style="margin-bottom: 1.5rem;">
+        <div class="doc-avail-header">
+          <div>
+            <h3 style="margin:0;">My Availability &amp; Schedule</h3>
+            <p class="muted" style="font-size:0.84rem; margin-top:0.15rem;">Toggle your live status or block a specific date and time range.</p>
+          </div>
           <div class="btn-row" style="align-items:center;">
             <span id="myDocAvailBadge" class="pill">Loading...</span>
             <button type="button" id="docSetAvailableBtn" class="btn btn-success btn-sm">Available</button>
             <button type="button" id="docSetUnavailableBtn" class="btn btn-danger btn-sm">Unavailable</button>
           </div>
         </div>
-        <form id="myDocAvailForm" class="toolbar" style="margin-bottom:0;">
-          <label class="checkbox-row" style="font-size:0.88rem;">
-            <input id="myDocAvailNow" type="checkbox" /> Available Now
+
+        <form id="myDocAvailForm" class="doc-live-grid">
+          <label class="field-label">
+            Next Available Time
+            <input id="myDocNextAt" type="text" placeholder="e.g. 03:00 PM or Tomorrow 9 AM" />
           </label>
-          <input id="myDocNextAt" type="text" placeholder="When will you come? (e.g. 03:00 PM / Tomorrow 9 AM)" style="min-width:260px;" />
-          <input id="myDocAvailNote" type="text" placeholder="Optional note (e.g. In surgery, On lunch)" style="min-width:220px;" />
-          <button type="submit" class="btn btn-primary btn-sm">Update Availability</button>
+          <label class="field-label">
+            Status Note (optional)
+            <input id="myDocAvailNote" type="text" placeholder="e.g. In surgery, On lunch" />
+          </label>
+          <div class="field-actions">
+            <input id="myDocAvailNow" type="checkbox" class="hidden" aria-hidden="true" />
+            <button type="submit" class="btn btn-outline btn-sm">Save Note</button>
+          </div>
         </form>
+
+        <div class="doc-divider"></div>
+
+        <div class="doc-sched-head">
+          <h4>Date &amp; Time Range Schedule</h4>
+          <span class="muted" style="font-size:0.8rem;">Marking a window <strong>Unavailable</strong> auto-cancels overlapping waiting OPs.</span>
+        </div>
+
+        <form id="docScheduleForm" class="doc-sched-grid">
+          <label class="field-label">
+            Date
+            <input id="docSchedDate" type="date" required />
+          </label>
+          <label class="field-label">
+            From Time
+            <input id="docSchedFrom" type="time" required />
+          </label>
+          <label class="field-label">
+            To Time
+            <input id="docSchedTo" type="time" required />
+          </label>
+          <label class="field-label">
+            Status
+            <select id="docSchedStatus">
+              <option value="unavailable" selected>Unavailable</option>
+              <option value="available">Available</option>
+            </select>
+          </label>
+          <label class="field-label">
+            Note (optional)
+            <input id="docSchedNote" type="text" placeholder="e.g. Surgery, Conference" />
+          </label>
+          <div class="field-actions">
+            <button type="submit" class="btn btn-primary btn-sm">Add / Update</button>
+          </div>
+        </form>
+
+        <div id="docScheduleList" class="doc-sched-list"></div>
       </div>
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
@@ -229,7 +277,7 @@
     <section id="tab-admin" class="tab-panel hidden">
       <div class="panel-header">
         <h2>Admin Panel</h2>
-        <p class="muted">Add or update hospital doctors/OP clinics and manage patient &amp; staff accounts.</p>
+        <p class="muted">Add or update hospital doctors/OP clinics and manage patient &amp; doctor accounts.</p>
       </div>
 
       <div class="card" style="margin-bottom: 1.5rem;">
@@ -296,13 +344,7 @@
             <option value="">Select Customer</option>
           </select>
           <select id="spotTimeSlot" aria-label="Time Slot" required>
-            <option value="09:00 AM">09:00 AM</option>
-            <option value="10:00 AM">10:00 AM</option>
-            <option value="11:00 AM">11:00 AM</option>
-            <option value="12:00 PM">12:00 PM</option>
-            <option value="02:00 PM">02:00 PM</option>
-            <option value="03:00 PM">03:00 PM</option>
-            <option value="04:00 PM">04:00 PM</option>
+            <option value="">Check empty slots first...</option>
           </select>
           <select id="spotVisitType" aria-label="Visit Type">
             <option value="OP" selected>OP</option>
@@ -340,27 +382,6 @@
           </table>
         </div>
       </div>
-
-      <div class="card" style="margin-top: 1.5rem;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.65rem;">
-          <h3 style="margin:0;">SQLite Audit Logs (Recent Actions)</h3>
-          <button type="button" id="refreshAuditBtn" class="btn btn-outline btn-sm">Refresh</button>
-        </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Time (UTC)</th>
-                <th>Action</th>
-                <th>Actor Role</th>
-                <th>Target</th>
-                <th>Details</th>
-              </tr>
-            </thead>
-            <tbody id="adminAuditBody"></tbody>
-          </table>
-        </div>
-      </div>
     </section>
 
     <!-- PROFILE TAB -->
@@ -382,32 +403,6 @@
   </main>
   </div>
 
-  <!-- AUTH MODAL -->
-  <div id="authModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="authTitle">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h3 id="authTitle">Sign In to QueueLess</h3>
-        <button id="closeAuthBtn" class="icon-btn" aria-label="Close">&times;</button>
-      </div>
-      <div class="auth-switch">
-        <button class="switch-btn active" data-auth-mode="login">Login</button>
-        <button class="switch-btn" data-auth-mode="register">Register</button>
-      </div>
-      <form id="loginForm" class="form-stack">
-        <label>Email <input id="loginEmail" type="email" required /></label>
-        <label>Password <input id="loginPassword" type="password" required /></label>
-        <button type="submit" class="btn btn-primary">Login</button>
-      </form>
-      <form id="registerForm" class="form-stack hidden">
-        <label>Full Name <input id="regName" type="text" required /></label>
-        <label>Email <input id="regEmail" type="email" required /></label>
-        <label>Phone <input id="regPhone" type="text" required /></label>
-        <label>Password <input id="regPassword" type="password" minlength="6" required /></label>
-        <button type="submit" class="btn btn-primary">Create Patient Account</button>
-      </form>
-    </div>
-  </div>
-
   <!-- BOOK APPOINTMENT MODAL -->
   <div id="bookModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="bookTitle">
     <div class="modal-card">
@@ -425,15 +420,9 @@
           </select>
         </label>
         <label>Date <input id="bookDate" type="date" required /></label>
-        <label>Time Slot
+        <label>10-Minute Time Slot
           <select id="bookTimeSlot" required>
-            <option value="09:00 AM">09:00 AM</option>
-            <option value="10:00 AM">10:00 AM</option>
-            <option value="11:00 AM">11:00 AM</option>
-            <option value="12:00 PM">12:00 PM</option>
-            <option value="02:00 PM">02:00 PM</option>
-            <option value="03:00 PM">03:00 PM</option>
-            <option value="04:00 PM">04:00 PM</option>
+            <option value="">Loading available slots...</option>
           </select>
         </label>
         <button type="submit" class="btn btn-primary">Confirm Booking</button>
@@ -453,6 +442,6 @@
     </div>
   </div>
 
-  <script src="/js/app.js"></script>
+  <script src="/js/app.js?v=3"></script>
 </body>
 </html>

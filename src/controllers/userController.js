@@ -3,7 +3,6 @@ const User = require('../models/User');
 const Appointment = require('../models/Appointment');
 const Service = require('../models/Service');
 const Notification = require('../models/Notification');
-const { logAuditEvent } = require('../config/sqlite');
 
 const ALLOWED_ROLES = ['customer', 'doctor', 'admin'];
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -148,15 +147,6 @@ const updateUserRole = async (req, res, next) => {
       return res.status(404).json({ message: 'User not found.' });
     }
 
-    logAuditEvent({
-      actorId: req.user.userId,
-      actorRole: req.user.role,
-      action: 'USER_ROLE_UPDATED',
-      targetType: 'User',
-      targetId: user._id,
-      details: `${user.name} role changed to ${user.role}`,
-    });
-
     return res.status(200).json({ message: 'User role updated successfully.', user });
   } catch (error) {
     return next(error);
@@ -170,7 +160,7 @@ const getDoctorsAvailability = async (req, res, next) => {
       filter._id = req.user.userId;
     }
     const doctors = await User.find(filter)
-      .select('name email phone isAvailableNow nextAvailableAt availabilityNote')
+      .select('name email phone isAvailableNow nextAvailableAt availabilityNote availabilitySchedule')
       .sort({ name: 1 })
       .lean();
 
@@ -258,15 +248,6 @@ const updateDoctorAvailability = async (req, res, next) => {
       }
     }
 
-    logAuditEvent({
-      actorId: req.user.userId,
-      actorRole: req.user.role,
-      action: 'DOCTOR_AVAILABILITY_UPDATED',
-      targetType: 'User',
-      targetId: doctor._id,
-      details: `${doctor.name} available=${doctor.isAvailableNow}${doctor.nextAvailableAt ? ` next=${doctor.nextAvailableAt}` : ''}${cancelledCount ? ` autoCancelled=${cancelledCount}` : ''}`,
-    });
-
     const msg = doctor.isAvailableNow
       ? `Dr. ${doctor.name} is now marked Available.`
       : cancelledCount > 0
@@ -283,6 +264,182 @@ const updateDoctorAvailability = async (req, res, next) => {
   }
 };
 
+const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_24_REGEX = /^\d{2}:\d{2}$/;
+
+const slotTo24Hour = (slotStr) => {
+  const match = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(String(slotStr || '').trim());
+  if (!match) return null;
+  let hours = parseInt(match[1], 10);
+  const mins = match[2];
+  const period = match[3].toUpperCase();
+  if (period === 'PM' && hours !== 12) hours += 12;
+  if (period === 'AM' && hours === 12) hours = 0;
+  return `${String(hours).padStart(2, '0')}:${mins}`;
+};
+
+const upsertDoctorSchedule = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: 'Invalid doctor ID.' });
+    }
+    if (req.user.role === 'doctor' && req.user.userId !== id) {
+      return res.status(403).json({ message: 'Forbidden: you can only update your own schedule.' });
+    }
+
+    const { date, fromTime, toTime, status = 'unavailable', note = '' } = req.body;
+    const dateStr = String(date || '').trim();
+    const fromStr = String(fromTime || '').trim();
+    const toStr = String(toTime || '').trim();
+    const statusStr = String(status || '').trim().toLowerCase();
+
+    if (!DATE_REGEX.test(dateStr)) {
+      return res.status(400).json({ message: 'date must be in YYYY-MM-DD format.' });
+    }
+    if (!TIME_24_REGEX.test(fromStr) || !TIME_24_REGEX.test(toStr)) {
+      return res.status(400).json({ message: 'fromTime and toTime must be in HH:MM format.' });
+    }
+    if (fromStr >= toStr) {
+      return res.status(400).json({ message: 'toTime must be later than fromTime.' });
+    }
+    if (!['available', 'unavailable'].includes(statusStr)) {
+      return res.status(400).json({ message: 'status must be either available or unavailable.' });
+    }
+
+    const doctor = await User.findOne({ _id: id, role: 'doctor', isActive: true });
+    if (!doctor) {
+      return res.status(404).json({ message: 'Active doctor not found.' });
+    }
+
+    const schedule = doctor.availabilitySchedule || [];
+    const existingIdx = schedule.findIndex(
+      (e) => e.date === dateStr && e.fromTime === fromStr && e.toTime === toStr
+    );
+    const entryData = {
+      date: dateStr,
+      fromTime: fromStr,
+      toTime: toStr,
+      status: statusStr,
+      note: String(note || '').trim(),
+    };
+    if (existingIdx >= 0) {
+      schedule[existingIdx].status = entryData.status;
+      schedule[existingIdx].note = entryData.note;
+    } else {
+      schedule.push(entryData);
+    }
+    schedule.sort((a, b) => (a.date === b.date ? a.fromTime.localeCompare(b.fromTime) : a.date.localeCompare(b.date)));
+    doctor.availabilitySchedule = schedule;
+
+    // If this window covers the current local date & time, sync live status immediately.
+    const now = new Date();
+    const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const nowHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    if (dateStr === todayLocal && fromStr <= nowHHMM && nowHHMM <= toStr) {
+      doctor.isAvailableNow = statusStr === 'available';
+      if (statusStr === 'unavailable') {
+        doctor.nextAvailableAt = toStr;
+      }
+      if (note && String(note).trim()) {
+        doctor.availabilityNote = String(note).trim();
+      }
+    }
+
+    await doctor.save();
+
+    // Auto-cancel waiting appointments overlapping an unavailable date/time window.
+    let cancelledCount = 0;
+    if (statusStr === 'unavailable') {
+      const doctorServices = await Service.find({ doctorId: doctor._id }).select('_id').lean();
+      const serviceIds = doctorServices.map((s) => s._id);
+      const cancelFilter = {
+        status: 'waiting',
+        appointmentDate: dateStr,
+        $or: [{ assignedDoctorId: doctor._id }],
+      };
+      if (serviceIds.length) {
+        cancelFilter.$or.push({ assignedDoctorId: null, serviceId: { $in: serviceIds } });
+      }
+
+      const candidates = await Appointment.find(cancelFilter)
+        .select('_id customerId tokenNumber appointmentDate timeSlot')
+        .lean();
+
+      const overlapping = candidates.filter((a) => {
+        const t24 = slotTo24Hour(a.timeSlot);
+        return t24 && t24 >= fromStr && t24 <= toStr;
+      });
+
+      if (overlapping.length) {
+        const result = await Appointment.updateMany(
+          { _id: { $in: overlapping.map((a) => a._id) } },
+          { $set: { status: 'cancelled' } }
+        );
+        cancelledCount = result.modifiedCount || 0;
+        await Notification.insertMany(
+          overlapping.map((a) => ({
+            userId: a.customerId,
+            title: 'OP Appointment Cancelled',
+            message: `Your OP (Token #${a.tokenNumber} on ${a.appointmentDate} ${a.timeSlot}) was cancelled because ${doctor.name} is unavailable (${fromStr}–${toStr}).`,
+            type: 'appointment',
+            relatedId: String(a._id),
+          }))
+        );
+      }
+    }
+
+    const message =
+      statusStr === 'unavailable' && cancelledCount > 0
+        ? `Schedule updated (${dateStr} ${fromStr}–${toStr} unavailable). ${cancelledCount} waiting OP(s) cancelled.`
+        : `Schedule updated: ${dateStr} ${fromStr}–${toStr} marked ${statusStr}.`;
+
+    return res.status(200).json({
+      message,
+      cancelledAppointmentsCount: cancelledCount,
+      availabilitySchedule: doctor.availabilitySchedule,
+      doctor: {
+        _id: doctor._id,
+        isAvailableNow: doctor.isAvailableNow,
+        nextAvailableAt: doctor.nextAvailableAt,
+        availabilityNote: doctor.availabilityNote,
+        availabilitySchedule: doctor.availabilitySchedule,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+const deleteDoctorSchedule = async (req, res, next) => {
+  try {
+    const { id, entryId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id) || !mongoose.Types.ObjectId.isValid(entryId)) {
+      return res.status(400).json({ message: 'Invalid doctor or schedule entry ID.' });
+    }
+    if (req.user.role === 'doctor' && req.user.userId !== id) {
+      return res.status(403).json({ message: 'Forbidden: you can only update your own schedule.' });
+    }
+
+    const doctor = await User.findOneAndUpdate(
+      { _id: id, role: 'doctor', isActive: true },
+      { $pull: { availabilitySchedule: { _id: entryId } } },
+      { new: true }
+    ).select('availabilitySchedule');
+
+    if (!doctor) {
+      return res.status(404).json({ message: 'Active doctor not found.' });
+    }
+
+    return res.status(200).json({
+      message: 'Schedule entry removed.',
+      availabilitySchedule: doctor.availabilitySchedule,
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 module.exports = {
   getMe,
   updateMe,
@@ -291,4 +448,6 @@ module.exports = {
   updateUserRole,
   getDoctorsAvailability,
   updateDoctorAvailability,
+  upsertDoctorSchedule,
+  deleteDoctorSchedule,
 };

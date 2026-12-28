@@ -2,10 +2,29 @@ const mongoose = require('mongoose');
 const Appointment = require('../models/Appointment');
 const Service = require('../models/Service');
 const User = require('../models/User');
-const { logAuditEvent } = require('../config/sqlite');
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
-const TIME_SLOTS = ['09:00 AM', '10:00 AM', '11:00 AM', '12:00 PM', '02:00 PM', '03:00 PM', '04:00 PM'];
+const SLOT_DURATION_MINUTES = 10;
+
+const generateTenMinSlots = () => {
+  const slots = [];
+  const ranges = [
+    [9 * 60, 13 * 60],  // 09:00 AM – 12:50 PM
+    [14 * 60, 17 * 60], // 02:00 PM – 04:50 PM
+  ];
+  for (const [start, end] of ranges) {
+    for (let m = start; m < end; m += SLOT_DURATION_MINUTES) {
+      const h24 = Math.floor(m / 60);
+      const mins = String(m % 60).padStart(2, '0');
+      const period = h24 >= 12 ? 'PM' : 'AM';
+      const h12 = String(h24 % 12 || 12).padStart(2, '0');
+      slots.push(`${h12}:${mins} ${period}`);
+    }
+  }
+  return slots;
+};
+
+const TIME_SLOTS = generateTenMinSlots();
 const ALLOWED_STATUSES = ['waiting', 'serving', 'completed', 'cancelled', 'no-show'];
 const STAFF_ALLOWED_STATUSES = ['serving', 'completed', 'no-show'];
 const ALLOWED_VISIT_TYPES = ['OP', 'IP'];
@@ -60,6 +79,40 @@ const bookAppointment = async (req, res, next) => {
     }
 
     const dateStr = String(appointmentDate).trim();
+    const slotStr = String(timeSlot).trim();
+
+    if (!TIME_SLOTS.includes(slotStr)) {
+      return res.status(400).json({ message: 'Please select a valid 10-minute OP time slot.' });
+    }
+
+    // Prevent the same patient from creating duplicate active bookings with the same doctor on the same date.
+    const existingPatientBooking = await Appointment.findOne({
+      customerId: req.user.userId,
+      serviceId,
+      appointmentDate: dateStr,
+      status: { $in: ['waiting', 'serving'] },
+    }).select('timeSlot tokenNumber').lean();
+
+    if (existingPatientBooking) {
+      return res.status(409).json({
+        message: `Duplicate booking blocked: you already have an active OP (Token #${existingPatientBooking.tokenNumber} at ${existingPatientBooking.timeSlot}) with this doctor on ${dateStr}.`,
+      });
+    }
+
+    // Reserve each 10-minute slot exclusively for one active patient booking.
+    const existingBooking = await Appointment.findOne({
+      serviceId,
+      appointmentDate: dateStr,
+      timeSlot: slotStr,
+      status: { $in: ['waiting', 'serving', 'completed'] },
+    }).select('_id').lean();
+
+    if (existingBooking) {
+      return res.status(409).json({
+        message: `Slot ${slotStr} is already reserved for another patient. Please choose another 10-minute slot.`,
+      });
+    }
+
     const tokenNumber = await calculateNextToken(serviceId, dateStr);
 
     const appointment = await Appointment.create({
@@ -67,7 +120,7 @@ const bookAppointment = async (req, res, next) => {
       serviceId,
       assignedDoctorId: service.doctorId || null,
       appointmentDate: dateStr,
-      timeSlot: String(timeSlot).trim(),
+      timeSlot: slotStr,
       tokenNumber,
       visitType: normalizedVisitType,
       status: 'waiting',
@@ -459,6 +512,37 @@ const bookSpotAppointment = async (req, res, next) => {
       return res.status(404).json({ message: 'Active doctor/OP clinic not found.' });
     }
 
+    const slotStr = String(timeSlot).trim();
+    if (!TIME_SLOTS.includes(slotStr)) {
+      return res.status(400).json({ message: 'Please select a valid 10-minute OP time slot.' });
+    }
+
+    const existingPatientBooking = await Appointment.findOne({
+      customerId,
+      serviceId,
+      appointmentDate: dateStr,
+      status: { $in: ['waiting', 'serving'] },
+    }).select('timeSlot tokenNumber').lean();
+
+    if (existingPatientBooking) {
+      return res.status(409).json({
+        message: `Duplicate booking blocked: this patient already has an active OP (Token #${existingPatientBooking.tokenNumber} at ${existingPatientBooking.timeSlot}) with this doctor on ${dateStr}.`,
+      });
+    }
+
+    const existingBooking = await Appointment.findOne({
+      serviceId,
+      appointmentDate: dateStr,
+      timeSlot: slotStr,
+      status: { $in: ['waiting', 'serving', 'completed'] },
+    }).select('_id').lean();
+
+    if (existingBooking) {
+      return res.status(409).json({
+        message: `Slot ${slotStr} is already reserved for another patient. Please choose another 10-minute slot.`,
+      });
+    }
+
     const tokenNumber = await calculateNextToken(serviceId, dateStr);
 
     const appointment = await Appointment.create({
@@ -466,7 +550,7 @@ const bookSpotAppointment = async (req, res, next) => {
       serviceId,
       assignedDoctorId: service.doctorId || null,
       appointmentDate: dateStr,
-      timeSlot: String(timeSlot).trim(),
+      timeSlot: slotStr,
       tokenNumber,
       visitType: normalizedVisitType,
       status: 'waiting',
@@ -644,17 +728,6 @@ const assignAppointmentDoctor = async (req, res, next) => {
     if (!appointment) {
       return res.status(404).json({ message: 'Appointment not found.' });
     }
-
-    logAuditEvent({
-      actorId: req.user.userId,
-      actorRole: req.user.role,
-      action: 'APPOINTMENT_DOCTOR_ASSIGNED',
-      targetType: 'Appointment',
-      targetId: appointment._id,
-      details: appointment.assignedDoctorId
-        ? `Token #${appointment.tokenNumber} assigned to ${appointment.assignedDoctorId.name}`
-        : `Token #${appointment.tokenNumber} unassigned`,
-    });
 
     return res.status(200).json({
       message: appointment.assignedDoctorId

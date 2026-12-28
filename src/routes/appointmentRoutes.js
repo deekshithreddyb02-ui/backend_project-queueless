@@ -19,7 +19,8 @@ const {
 
 const router = express.Router();
 
-// Customer routes (/my must stay before /:id)
+// Customer routes (/my and /slots must stay before /:id)
+router.get('/appointments/slots', authMiddleware, getAvailableSlots);
 router.post('/appointments', authMiddleware, roleMiddleware('customer'), bookAppointment);
 router.get('/appointments/my', authMiddleware, roleMiddleware('customer'), getMyAppointments);
 router.get('/appointments/:id/pass', authMiddleware, getAppointmentPass);

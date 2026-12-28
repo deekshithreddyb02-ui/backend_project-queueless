@@ -116,7 +116,6 @@ const switchTab = (tab) => {
     loadDoctorsAvailability();
     loadAdminServices();
     loadAdminUsers();
-    loadAuditLogs();
   }
   if (tab === 'profile') loadProfile();
 };
@@ -198,6 +197,31 @@ const renderServices = (services, total) => {
     )
     .join('');
 
+const loadBookModalSlots = async () => {
+  const serviceId = $('bookServiceId').value;
+  const appointmentDate = $('bookDate').value;
+  const select = $('bookTimeSlot');
+  if (!serviceId || !appointmentDate || !select) return;
+  select.innerHTML = '<option value="">Loading 10-min slots...</option>';
+  try {
+    const data = await api(
+      `/api/appointments/slots?serviceId=${encodeURIComponent(serviceId)}&appointmentDate=${encodeURIComponent(appointmentDate)}`
+    );
+    const slots = data.slots || [];
+    select.innerHTML = slots
+      .map(
+        (s) =>
+          `<option value="${esc(s.timeSlot)}" ${s.available ? '' : 'disabled'}>${esc(s.timeSlot)}${s.available ? ' (10 min · Available)' : ' (Reserved)'}</option>`
+      )
+      .join('');
+    const firstOpen = slots.find((s) => s.available);
+    select.value = firstOpen ? firstOpen.timeSlot : '';
+  } catch (err) {
+    select.innerHTML = '<option value="">Failed to load slots</option>';
+    showToast(err.message, 'error');
+  }
+};
+
   grid.querySelectorAll('[data-book-id]').forEach((btn) =>
     btn.addEventListener('click', () => {
       if (!state.token) {
@@ -208,6 +232,7 @@ const renderServices = (services, total) => {
       $('bookServiceInfo').textContent = `Doctor / OP: ${btn.dataset.bookName}`;
       $('bookDate').value = new Date().toISOString().slice(0, 10);
       $('bookModal').classList.remove('hidden');
+      loadBookModalSlots();
     })
   );
 
@@ -292,7 +317,7 @@ const loadMyAppointments = async () => {
   }
 };
 
-// Doctor Availability (Staff, Admin, Doctor)
+// Doctor Availability (Admin & Doctor)
 const populateDoctorDropdowns = (doctors) => {
   const admDocSel = $('admSvcDoctorId');
   if (admDocSel) {
@@ -304,6 +329,35 @@ const populateDoctorDropdowns = (doctors) => {
   }
 };
 
+const getEffectiveDoctorStatus = (doctor) => {
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const nowHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const schedule = Array.isArray(doctor?.availabilitySchedule) ? doctor.availabilitySchedule : [];
+
+  const activeEntry = schedule.find(
+    (e) => e.date === today && e.fromTime <= nowHHMM && nowHHMM <= e.toTime
+  );
+
+  if (activeEntry) {
+    return {
+      isAvailableNow: activeEntry.status === 'available',
+      nextAvailableAt: activeEntry.status === 'unavailable' ? formatTime12(activeEntry.toTime) : '',
+      note: activeEntry.note || doctor?.availabilityNote || '',
+      fromSchedule: true,
+      windowLabel: `${formatTime12(activeEntry.fromTime)} – ${formatTime12(activeEntry.toTime)}`,
+    };
+  }
+
+  return {
+    isAvailableNow: Boolean(doctor?.isAvailableNow),
+    nextAvailableAt: doctor?.nextAvailableAt || '',
+    note: doctor?.availabilityNote || '',
+    fromSchedule: false,
+    windowLabel: '',
+  };
+};
+
 const renderDoctorAvailabilityList = (containerId, doctors) => {
   const wrap = $(containerId);
   if (!wrap) return;
@@ -312,18 +366,19 @@ const renderDoctorAvailabilityList = (containerId, doctors) => {
     return;
   }
 
-  const canEditAny = state.user && (state.user.role === 'staff' || state.user.role === 'admin');
+  const canEditAny = state.user && state.user.role === 'admin';
   wrap.innerHTML = doctors
     .map((d) => {
-      const badge = d.isAvailableNow
-        ? '<span class="pill status-completed">Available Now</span>'
-        : `<span class="pill status-no-show">Unavailable${d.nextAvailableAt ? ` · Comes: ${esc(d.nextAvailableAt)}` : ''}</span>`;
+      const eff = getEffectiveDoctorStatus(d);
+      const badge = eff.isAvailableNow
+        ? `<span class="pill status-completed">Available Now${eff.fromSchedule ? ` (${esc(eff.windowLabel)})` : ''}</span>`
+        : `<span class="pill status-no-show">Unavailable${eff.nextAvailableAt ? ` · Until ${esc(eff.nextAvailableAt)}` : ''}</span>`;
       return `
         <div style="border-bottom:1px solid var(--border); padding-bottom:0.65rem; display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap;">
           <div>
             <strong>${esc(d.name)}</strong> ${badge}
             <div class="muted" style="font-size:0.8rem;">
-              ${esc(d.email)}${d.phone ? ` · ${esc(d.phone)}` : ''}${d.availabilityNote ? ` · Note: ${esc(d.availabilityNote)}` : ''}
+              ${esc(d.email)}${d.phone ? ` · ${esc(d.phone)}` : ''}${eff.note ? ` · Note: ${esc(eff.note)}` : ''}
             </div>
           </div>
           ${
@@ -380,29 +435,17 @@ const loadAdminAnalytics = async () => {
   }
 };
 
-const loadAuditLogs = async () => {
-  const tbody = $('adminAuditBody');
-  if (!tbody) return;
-  try {
-    const data = await api('/api/admin/audit-logs?limit=30');
-    if (!data.logs.length) {
-      tbody.innerHTML = '<tr><td colspan="5" class="muted">No audit events recorded yet.</td></tr>';
-      return;
-    }
-    tbody.innerHTML = data.logs
-      .map(
-        (l) => `
-        <tr>
-          <td style="font-size:0.78rem;">${esc(l.created_at)}</td>
-          <td><span class="pill" style="font-size:0.7rem;">${esc(l.action)}</span></td>
-          <td>${esc(l.actor_role || '-')}</td>
-          <td style="font-size:0.8rem;">${esc(l.target_type)}</td>
-          <td style="font-size:0.8rem;">${esc(l.details || '')}</td>
-        </tr>`
-      )
-      .join('');
-  } catch (err) {
-    showToast(err.message, 'error');
+const syncMyDoctorBadge = (me) => {
+  const badge = $('myDocAvailBadge');
+  if (!badge || !me) return;
+  const eff = getEffectiveDoctorStatus(me);
+  badge.className = `pill ${eff.isAvailableNow ? 'status-completed' : 'status-no-show'}`;
+  if (eff.isAvailableNow) {
+    badge.textContent = eff.fromSchedule ? `Available Now (${eff.windowLabel})` : 'Available Now';
+  } else {
+    badge.textContent = eff.nextAvailableAt
+      ? `Unavailable · Until ${eff.nextAvailableAt}`
+      : 'Unavailable';
   }
 };
 
@@ -419,13 +462,8 @@ const loadDoctorsAvailability = async () => {
         $('myDocAvailNow').checked = Boolean(me.isAvailableNow);
         $('myDocNextAt').value = me.nextAvailableAt || '';
         $('myDocAvailNote').value = me.availabilityNote || '';
-        const badge = $('myDocAvailBadge');
-        if (badge) {
-          badge.className = `pill ${me.isAvailableNow ? 'status-completed' : 'status-no-show'}`;
-          badge.textContent = me.isAvailableNow
-            ? 'Available Now'
-            : `Unavailable${me.nextAvailableAt ? ` · Comes: ${me.nextAvailableAt}` : ''}`;
-        }
+        syncMyDoctorBadge(me);
+        renderDoctorScheduleList(me.availabilitySchedule || []);
       }
     }
     return state.doctors;
@@ -717,22 +755,6 @@ const loadProfile = async () => {
   }
 };
 
-// Auth modal helpers
-const openAuthModal = (mode = 'login') => {
-  $('authModal').classList.remove('hidden');
-  setAuthMode(mode);
-};
-
-const setAuthMode = (mode) => {
-  const isLogin = mode === 'login';
-  $('authTitle').textContent = isLogin ? 'Sign In to QueueLess' : 'Create Account';
-  $('loginForm').classList.toggle('hidden', !isLogin);
-  $('registerForm').classList.toggle('hidden', isLogin);
-  document.querySelectorAll('.switch-btn').forEach((b) =>
-    b.classList.toggle('active', b.dataset.authMode === mode)
-  );
-};
-
 // Event wiring
 document.querySelectorAll('.nav-btn').forEach((btn) =>
   btn.addEventListener('click', () => switchTab(btn.dataset.tab))
@@ -741,53 +763,8 @@ document.querySelectorAll('.nav-btn').forEach((btn) =>
 $('openAuthBtn').addEventListener('click', () => {
   window.location.href = '/login';
 });
-$('closeAuthBtn').addEventListener('click', () => $('authModal').classList.add('hidden'));
 $('closeBookBtn').addEventListener('click', () => $('bookModal').classList.add('hidden'));
 $('logoutBtn').addEventListener('click', logout);
-
-document.querySelectorAll('.switch-btn').forEach((btn) =>
-  btn.addEventListener('click', () => setAuthMode(btn.dataset.authMode))
-);
-
-$('loginForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  try {
-    const data = await api('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({
-        email: $('loginEmail').value,
-        password: $('loginPassword').value,
-      }),
-    });
-    setSession(data.token, data.user);
-    $('authModal').classList.add('hidden');
-    $('loginForm').reset();
-    showToast(`Welcome back, ${data.user.name}!`, 'success');
-    loadServices();
-  } catch (err) {
-    showToast(err.message, 'error');
-  }
-});
-
-$('registerForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  try {
-    await api('/api/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        name: $('regName').value,
-        email: $('regEmail').value,
-        phone: $('regPhone').value,
-        password: $('regPassword').value,
-      }),
-    });
-    $('registerForm').reset();
-    setAuthMode('login');
-    showToast('Account created! Please log in.', 'success');
-  } catch (err) {
-    showToast(err.message, 'error');
-  }
-});
 
 $('serviceFilterForm').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -803,6 +780,8 @@ $('svcResetBtn').addEventListener('click', () => {
   state.svcOffset = 0;
   loadServices();
 });
+
+$('bookDate').addEventListener('change', loadBookModalSlots);
 
 $('bookForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -941,15 +920,28 @@ const loadAvailableSlots = async () => {
     grid.innerHTML = data.slots
       .map(
         (s) => `
-        <button type="button" class="slot-btn ${s.available ? 'empty' : 'booked'}" data-pick-slot="${esc(s.timeSlot)}">
+        <button type="button" class="slot-btn ${s.available ? 'empty' : 'booked'}" data-pick-slot="${esc(s.timeSlot)}" ${s.available ? '' : 'disabled'}>
           ${esc(s.timeSlot)}<br>
-          <span style="font-size:0.75rem; font-weight:500;">${s.available ? 'Empty' : `Booked (${esc(s.booked)})`}</span>
+          <span style="font-size:0.75rem; font-weight:500;">${s.available ? 'Empty (10 min)' : 'Reserved'}</span>
         </button>`
       )
       .join('');
 
+    const spotSelect = $('spotTimeSlot');
+    if (spotSelect) {
+      spotSelect.innerHTML = data.slots
+        .map(
+          (s) =>
+            `<option value="${esc(s.timeSlot)}" ${s.available ? '' : 'disabled'}>${esc(s.timeSlot)}${s.available ? ' (Available)' : ' (Reserved)'}</option>`
+        )
+        .join('');
+      const firstOpen = data.slots.find((s) => s.available);
+      spotSelect.value = firstOpen ? firstOpen.timeSlot : '';
+    }
+
     grid.querySelectorAll('[data-pick-slot]').forEach((btn) =>
       btn.addEventListener('click', () => {
+        if (btn.disabled) return;
         $('spotTimeSlot').value = btn.dataset.pickSlot;
         grid.querySelectorAll('.slot-btn').forEach((b) => b.classList.remove('selected'));
         btn.classList.add('selected');
@@ -1103,7 +1095,6 @@ if ($('clearCompletedDateBtn')) {
 if ($('refreshQueueAvailBtn')) $('refreshQueueAvailBtn').addEventListener('click', loadDoctorsAvailability);
 if ($('refreshAdminAvailBtn')) $('refreshAdminAvailBtn').addEventListener('click', loadDoctorsAvailability);
 if ($('refreshAnalyticsBtn')) $('refreshAnalyticsBtn').addEventListener('click', loadAdminAnalytics);
-if ($('refreshAuditBtn')) $('refreshAuditBtn').addEventListener('click', loadAuditLogs);
 
 const updateMyDoctorAvailability = async (isAvailableNow) => {
   if (!state.user || !state.user.id) return;
@@ -1130,10 +1121,86 @@ if ($('docSetUnavailableBtn')) {
   $('docSetUnavailableBtn').addEventListener('click', () => updateMyDoctorAvailability(false));
 }
 
+const formatTime12 = (hhmm) => {
+  const m = /^(\d{2}):(\d{2})$/.exec(String(hhmm || '').trim());
+  if (!m) return hhmm || '';
+  let h = parseInt(m[1], 10);
+  const mins = m[2];
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  return `${String(h).padStart(2, '0')}:${mins} ${suffix}`;
+};
+
+const renderDoctorScheduleList = (schedule) => {
+  const wrap = $('docScheduleList');
+  if (!wrap) return;
+  if (!schedule.length) {
+    wrap.innerHTML = '<div class="sched-empty">No date/time availability windows added yet. Pick a date and time range above to add one.</div>';
+    return;
+  }
+  wrap.innerHTML = schedule
+    .map(
+      (entry) => `
+      <div class="sched-item ${entry.status === 'available' ? 'is-available' : ''}">
+        <div>
+          <strong style="font-size:0.9rem;">${esc(entry.date)}</strong>
+          <div class="muted" style="font-size:0.8rem;">${esc(formatTime12(entry.fromTime))} – ${esc(formatTime12(entry.toTime))}</div>
+          <div style="margin-top:0.3rem; display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
+            <span class="pill ${entry.status === 'available' ? 'status-completed' : 'status-no-show'}">${esc(entry.status)}</span>
+            ${entry.note ? `<span class="muted" style="font-size:0.78rem;">${esc(entry.note)}</span>` : ''}
+          </div>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" data-del-sched="${esc(entry._id)}">Remove</button>
+      </div>`
+    )
+    .join('');
+
+  wrap.querySelectorAll('[data-del-sched]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      if (!state.user || !state.user.id) return;
+      try {
+        const res = await api(`/api/doctors/${state.user.id}/schedule/${btn.dataset.delSched}`, { method: 'DELETE' });
+        showToast(res.message, 'success');
+        renderDoctorScheduleList(res.availabilitySchedule || []);
+        loadDoctorsAvailability();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    })
+  );
+};
+
+if ($('docScheduleForm')) {
+  $('docScheduleForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!state.user || !state.user.id) return;
+    try {
+      const res = await api(`/api/doctors/${state.user.id}/schedule`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          date: $('docSchedDate').value,
+          fromTime: $('docSchedFrom').value,
+          toTime: $('docSchedTo').value,
+          status: $('docSchedStatus').value,
+          note: $('docSchedNote').value.trim(),
+        }),
+      });
+      showToast(res.message, res.cancelledAppointmentsCount > 0 ? 'info' : 'success');
+      $('docSchedNote').value = '';
+      renderDoctorScheduleList(res.availabilitySchedule || []);
+      await loadDoctorDashboard();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}
+
 if ($('myDocAvailForm')) {
   $('myDocAvailForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    await updateMyDoctorAvailability($('myDocAvailNow').checked);
+    const me = state.doctors.find((d) => d._id === state.user?.id);
+    const currentAvail = me ? Boolean(me.isAvailableNow) : $('myDocAvailNow').checked;
+    await updateMyDoctorAvailability(currentAvail);
   });
 }
 
@@ -1149,12 +1216,24 @@ $('checkInForm').addEventListener('submit', async (e) => {
   }
 });
 
+// Re-evaluate live doctor status badge every 30s so schedule windows flip automatically.
+setInterval(() => {
+  if (!state.doctors.length) return;
+  renderDoctorAvailabilityList('queueDoctorsAvailability', state.doctors);
+  renderDoctorAvailabilityList('adminDoctorsAvailability', state.doctors);
+  if (state.user && state.user.role === 'doctor') {
+    const me = state.doctors.find((d) => d._id === state.user.id);
+    if (me) syncMyDoctorBadge(me);
+  }
+}, 30000);
+
 // Init — require login first, sync user from DB, then land each role on its own dashboard
 if (!state.token || !state.user) {
   window.location.replace('/login');
 } else {
   $('queueDate').value = new Date().toISOString().slice(0, 10);
   if ($('slotDate')) $('slotDate').value = new Date().toISOString().slice(0, 10);
+  if ($('docSchedDate')) $('docSchedDate').value = new Date().toISOString().slice(0, 10);
   updateAuthUI();
   const ROLE_DEFAULT_TAB = {
     customer: 'services',

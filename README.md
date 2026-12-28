@@ -1,65 +1,55 @@
-# QueueLess — Hospital OP Appointment, Check-In & Digital Prescription System
+# QueueLess — Hospital OP Appointment & Queue Management System
 
-Second-year Term 2 **Backend Development Fundamentals** academic project built strictly with **Modules 1–10**: Node.js, Express.js, MongoDB Atlas (Mongoose), built-in SQLite (`node:sqlite`), `bcryptjs`, `jsonwebtoken`, `dotenv`, `fs`, `path`, `Buffer`, and `stream`.
+A lean, production-ready **Node.js + Express + MongoDB Atlas** backend for managing hospital outpatient (OP/IP) appointments, live doctor availability schedules, and role-based queues.
 
-> **Token Allocation:** Restored to `countDocuments() + 1` to match the submitted case study, backed by a unique compound index `(serviceId, appointmentDate, tokenNumber)` and HTTP `409` duplicate-key handling in `errorMiddleware.js`. (`models/QueueCounter.js` is retained unused without dropping any collection.)
+## Tech Stack
+- **Backend:** Node.js (CommonJS), Express `^4.21.2`
+- **Database:** MongoDB Atlas (`dbName: 'queueless'`) via Mongoose `^8.9.5`
+- **Auth & Security:** `bcryptjs`, `jsonwebtoken`, CSP/security headers, in-memory login rate limiter, secret-redacted request logging
+- **Streams & Files:** `fs`, `Buffer`, `stream.Transform` (CSV export), `fs.createReadStream` (log streaming)
+- **Frontend:** Vanilla HTML/CSS/JS served from `public/`
+- **CI:** GitHub Actions (`.github/workflows/ci.yml`)
 
-See [docs/DEMO_GUIDE.md](docs/DEMO_GUIDE.md) for synthetic demo accounts and step-by-step viva instructions, and [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for verification results.
+## Roles (3 Clean Roles)
+- **Patient (`customer`):** Public registration default. Views doctors/OP clinics, books OP/IP tokens, tracks live wait time & Digital Pass, cancels waiting appointments.
+- **Doctor (`doctor`):** Sees only own clinic & availability. Uses one-click **Available / Unavailable** buttons and a **Date & Time-Range Calendar** (auto-updates live status badge & auto-cancels overlapping waiting OPs with patient notifications). Views **Pending Patients** and calendar-filtered **Completed OP** history.
+- **Admin (`admin`):** Full control over Analytics Summary, Doctors/OP Clinics CRUD, OP Queue (check-in, call next token, assign doctor, status updates, CSV export), Empty Slots & Walk-In Spot Booking, Doctor Availability, User Roles, and streamed logs.
 
-## Folder Structure
+## Project Structure
 ```text
-├── server.js                        # Application entry point
-├── package.json                     # Dependencies & npm scripts
-├── src/
-│   ├── config/                      # db.js (MongoDB), sqlite.js (SQLite)
-│   ├── models/                      # Mongoose schemas (User, Service, Appointment, Medicine, Prescription, QueueCounter)
-│   ├── controllers/                 # Business logic controllers
-│   ├── routes/                      # Modular Express routers
-│   ├── middleware/                  # auth, role, logger, securityHeaders, error
-│   └── utils/                       # fileLogger.js (async fs + Buffer)
+├── server.js                              # Express entry point & DB startup
+├── package.json                           # start, dev, check scripts
+├── .env.example                           # Environment variable template
+├── .github/workflows/ci.yml               # GitHub Actions CI pipeline
+├── postman/QueueLess.postman_collection.json
 ├── public/
-│   ├── index.html, login.html       # HTML pages
-│   ├── css/styles.css               # Stylesheet
-│   └── js/app.js, login.js          # Frontend scripts
-├── docs/                            # DEMO_GUIDE.md, IMPLEMENTATION_PLAN.md, TASKS.md, TEST_REPORT.md
-├── postman/                         # QueueLess.postman_collection.json
-├── data/                            # queueless.db (SQLite, gitignored)
-├── logs/                            # requests.log & errors.log (gitignored)
-└── prescriptions/                   # Generated .txt prescriptions (gitignored)
+│   ├── login.html, js/login.js            # Unified email login + Patient-only signup
+│   ├── index.html, js/app.js              # Role-based dashboard UI
+│   └── css/styles.css                     # Modern responsive UI theme
+└── src/
+    ├── config/                            # db.js (MongoDB Atlas), seedAdmin.js (auto-seeding)
+    ├── models/                            # User, Service, Appointment, Notification
+    ├── controllers/                       # auth, user, service, appointment, report
+    ├── routes/                            # auth, user, service, appointment, report
+    ├── middleware/                        # auth, role, logger, error, securityHeaders, rateLimit
+    └── utils/                             # fileLogger.js (async fs + Buffer)
 ```
 
-## Setup
+## Setup & Scripts
+1. `npm install`
+2. Copy `.env.example` to `.env` and fill in `MONGO_URI` and `JWT_SECRET` (optional: `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PHONE`, `ADMIN_PASSWORD`).
+3. `npm start` (or `npm run dev` with `nodemon`).
+4. `npm run check` — runs syntax validation across `server.js`, `src/`, and `public/js/`.
 
-1. Install dependencies: `npm install`
-2. Configure `.env` (`PORT=5001`, `MONGO_URI`, `JWT_SECRET`) — see `.env.example`.
-3. Start server: `npm start` (or `npm run dev` with `nodemon`).
-4. Open **http://localhost:5001** (dedicated login page: **http://localhost:5001/login**).
+## Demo Accounts (Auto-Seeded on Startup)
+- **Patient:** `patient@queueless.demo` / `DemoPass@123`
+- **Doctor:** `doctor@queueless.demo` / `DemoPass@123`
+- **Admin:** `admin@queueless.demo` / `DemoPass@123` *(or your `ADMIN_EMAIL` / `ADMIN_PASSWORD`)*
 
-## Syllabus Modules Covered (1–10)
-
-| Module | Topic | Implementation |
-|---|---|---|
-| 1 | Node.js & Express.js Fundamentals | `server.js`, modular `routes/` & `controllers/`, 404 fallback |
-| 2 | SQLite & Relational DB | `config/sqlite.js` (`departments` & `counters`, PK/FK/UNIQUE/CHECK, parameterized queries, `INNER JOIN`) |
-| 3 | RESTful APIs & Validation | Manual controller validation, query/path params, HTTP status codes, Postman collection |
-| 4 | Authentication & User Management | `authController.js`, `authMiddleware.js`, `bcryptjs`, JWT |
-| 5 | Middleware, RBAC & Error Handling | `roleMiddleware.js`, `loggerMiddleware.js` (redacts secrets), `errorMiddleware.js` |
-| 6 | File Handling, Async & Buffers | `utils/fileLogger.js` + `prescriptionController.js` (`fs/promises`, `Buffer`, safe filenames) |
-| 7 | Streams & Data Processing | `reportController.js` (CSV `Transform` stream + log stream) + prescription `.txt` download stream |
-| 8 | MongoDB & Mongoose Integration | `config/db.js`, `models/User.js`, `Service.js`, `Appointment.js`, `Medicine.js`, `Prescription.js`, `QueueCounter.js` |
-| 9 | MongoDB CRUD & Query APIs | `search_q`, `department`, `status`, `visitType`, `order_by`, `order`, `limit`, `offset` |
-| 10 | Secure MongoDB APIs & Integration | Protected CRUD combining JWT, `bcryptjs`, RBAC (5 roles), ownership checks, file/stream ops |
-
-## Roles
-- `customer` — Patient (public registration default; books OP/IP, views pass, tracks queue, views/downloads prescriptions)
-- `staff` — Receptionist (checks in patients by Appointment ID, manages OP queue, calls next checked-in patient, exports CSV)
-- `doctor` — Doctor (views assigned appointments, writes/issues digital prescriptions, completes consultations)
-- `pharmacist` — Pharmacist (verifies issued prescriptions by ID, checks stock, dispenses medicines safely)
-- `admin` — Administrator (manages users & roles, doctors/OP clinics, medicines, SQLite departments/counters, logs)
-
-## Original Case Study vs Hospital Extension
-- **Original Case Study:** Auth (`register`/`login`), User profile CRUD, Service CRUD & queries, Appointment booking/cancellation, Staff queue & status updates, Postman collection.
-- **Hospital Check-In & Digital Prescription Extension:** Roles `doctor` & `pharmacist`, `Appointment.isCheckedIn` / `checkInTime`, `Service.doctorId`, `PUT /api/staff/appointments/:id/check-in`, `GET /api/appointments/:id/pass`, `Medicine` inventory, `Prescription` CRUD + `.txt` streaming download + pharmacist dispensing, SQLite `departments`/`counters`, file logging & CSV streaming.
-
-## Postman Collection
-Import `postman/QueueLess.postman_collection.json` (`baseUrl` set to `http://localhost:5001`).
+## Key API Routes
+- **Health:** `GET /api/health`
+- **Auth:** `POST /api/auth/register` (Patient only), `POST /api/auth/login` (email auto-detects role)
+- **Users & Availability:** `GET/PUT /api/users/me`, `GET /api/doctors/availability`, `PUT /api/doctors/:id/availability`, `PUT /api/doctors/:id/schedule`, `DELETE /api/doctors/:id/schedule/:entryId`, `GET /api/admin/users`, `PUT /api/admin/users/:id/role`, `DELETE /api/admin/users/:id`
+- **Clinics:** `GET /api/services(/:id)`, `POST/PUT/DELETE /api/admin/services(/:id)`
+- **Appointments & Queue:** `POST /api/appointments`, `GET /api/appointments/my`, `PUT /api/appointments/:id/cancel`, `GET /api/appointments/:id(/pass)`, `GET /api/doctor/appointments`, `PUT /api/doctor/appointments/:id/status`, `GET /api/staff/queue`, `PUT /api/staff/queue/next`, `PUT /api/staff/appointments/:id/check-in`, `PUT /api/staff/appointments/:id/assign-doctor`, `PUT /api/staff/appointments/:id/status`, `GET /api/admin/slots`, `POST /api/admin/appointments/spot`
+- **Reports & Analytics (Admin):** `GET /api/staff/appointments/export` (CSV stream), `GET /api/admin/logs/:type` (log stream), `GET /api/admin/analytics`

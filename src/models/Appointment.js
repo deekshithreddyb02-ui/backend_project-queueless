@@ -55,6 +55,22 @@ const appointmentSchema = new mongoose.Schema(
 
 // Prevent duplicate tokens for the same doctor/clinic and date at the database level.
 appointmentSchema.index({ serviceId: 1, appointmentDate: 1, tokenNumber: 1 }, { unique: true });
+// Reserve each 10-minute time slot exclusively for one active patient booking (cancelled/no-show frees the slot).
+appointmentSchema.index(
+  { serviceId: 1, appointmentDate: 1, timeSlot: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { status: { $in: ['waiting', 'serving', 'completed'] } },
+  }
+);
+// Prevent the same patient from holding duplicate active bookings with the same doctor on the same date.
+appointmentSchema.index(
+  { customerId: 1, serviceId: 1, appointmentDate: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { status: { $in: ['waiting', 'serving'] } },
+  }
+);
 // Compound indexes for common query paths (customer history, doctor schedule, daily queue/analytics).
 appointmentSchema.index({ customerId: 1, createdAt: -1 });
 appointmentSchema.index({ assignedDoctorId: 1, appointmentDate: 1, tokenNumber: 1 });

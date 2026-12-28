@@ -3,7 +3,6 @@ const path = require('path');
 const express = require('express');
 const connectDB = require('./src/config/db');
 const seedDefaultAdmin = require('./src/config/seedAdmin');
-const { initSqlite } = require('./src/config/sqlite');
 const securityHeadersMiddleware = require('./src/middleware/securityHeadersMiddleware');
 const loggerMiddleware = require('./src/middleware/loggerMiddleware');
 const errorMiddleware = require('./src/middleware/errorMiddleware');
@@ -13,10 +12,6 @@ const userRoutes = require('./src/routes/userRoutes');
 const serviceRoutes = require('./src/routes/serviceRoutes');
 const appointmentRoutes = require('./src/routes/appointmentRoutes');
 const reportRoutes = require('./src/routes/reportRoutes');
-const counterRoutes = require('./src/routes/counterRoutes');
-const notificationRoutes = require('./src/routes/notificationRoutes');
-const feedbackRoutes = require('./src/routes/feedbackRoutes');
-const leaveRoutes = require('./src/routes/leaveRoutes');
 
 const app = express();
 
@@ -43,10 +38,6 @@ app.use('/api', userRoutes);
 app.use('/api', serviceRoutes);
 app.use('/api', appointmentRoutes);
 app.use('/api', reportRoutes);
-app.use('/api', counterRoutes);
-app.use('/api', notificationRoutes);
-app.use('/api', feedbackRoutes);
-app.use('/api', leaveRoutes);
 
 // 404 fallback for unknown routes
 app.use((req, res) => {
@@ -59,7 +50,6 @@ app.use(errorMiddleware);
 const PORT = process.env.PORT || 5000;
 
 const startServer = async () => {
-  initSqlite();
   await connectDB();
   await seedDefaultAdmin();
   app.listen(PORT, () => {
