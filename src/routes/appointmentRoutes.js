@@ -30,15 +30,15 @@ router.put('/appointments/:id/cancel', authMiddleware, roleMiddleware('customer'
 router.get('/doctor/appointments', authMiddleware, roleMiddleware('doctor', 'admin'), getDoctorAppointments);
 router.put('/doctor/appointments/:id/status', authMiddleware, roleMiddleware('doctor', 'admin'), updateAppointmentStatus);
 
-// Staff & Admin queue + check-in routes
-router.get('/staff/queue', authMiddleware, roleMiddleware('staff', 'admin'), getStaffQueue);
-router.put('/staff/queue/next', authMiddleware, roleMiddleware('staff', 'admin'), callNextToken);
-router.put('/staff/appointments/:id/check-in', authMiddleware, roleMiddleware('staff', 'admin'), checkInAppointment);
-router.put('/staff/appointments/:id/assign-doctor', authMiddleware, roleMiddleware('staff', 'admin'), assignAppointmentDoctor);
-router.put('/staff/appointments/:id/status', authMiddleware, roleMiddleware('staff', 'admin'), updateAppointmentStatus);
+// Admin queue + check-in routes
+router.get('/staff/queue', authMiddleware, roleMiddleware('admin'), getStaffQueue);
+router.put('/staff/queue/next', authMiddleware, roleMiddleware('admin'), callNextToken);
+router.put('/staff/appointments/:id/check-in', authMiddleware, roleMiddleware('admin'), checkInAppointment);
+router.put('/staff/appointments/:id/assign-doctor', authMiddleware, roleMiddleware('admin'), assignAppointmentDoctor);
+router.put('/staff/appointments/:id/status', authMiddleware, roleMiddleware('admin'), updateAppointmentStatus);
 
 // Admin empty slots & walk-in spot OP booking
-router.get('/admin/slots', authMiddleware, roleMiddleware('staff', 'admin'), getAvailableSlots);
-router.post('/admin/appointments/spot', authMiddleware, roleMiddleware('staff', 'admin'), bookSpotAppointment);
+router.get('/admin/slots', authMiddleware, roleMiddleware('admin'), getAvailableSlots);
+router.post('/admin/appointments/spot', authMiddleware, roleMiddleware('admin'), bookSpotAppointment);
 
 module.exports = router;

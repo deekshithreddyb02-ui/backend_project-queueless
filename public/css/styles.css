@@ -878,7 +878,7 @@ input:disabled {
 
 .role-selector {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 0.38rem;
   margin-bottom: 0.25rem;
 }
@@ -928,7 +928,7 @@ input:disabled {
 
 .demo-btns {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 0.38rem;
 }
 
@@ -959,9 +959,7 @@ input:disabled {
 
 /* Role Accent Themes */
 body.role-customer { --primary: #0d9488; --primary-hover: #0f766e; --primary-soft: #f0fdfa; }
-body.role-staff { --primary: #2563eb; --primary-hover: #1d4ed8; --primary-soft: #eff6ff; }
 body.role-doctor { --primary: #4f46e5; --primary-hover: #4338ca; --primary-soft: #eef2ff; }
-body.role-pharmacist { --primary: #059669; --primary-hover: #047857; --primary-soft: #ecfdf5; }
 body.role-admin { --primary: #0f172a; --primary-hover: #1e293b; --primary-soft: #f1f5f9; }
 
 body[class*="role-"] .nav-btn.active,

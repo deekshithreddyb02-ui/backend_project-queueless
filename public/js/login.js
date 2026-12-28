@@ -1,30 +1,5 @@
 const $ = (id) => document.getElementById(id);
 
-const ROLE_META = {
-  customer: {
-    label: 'Patient',
-    subtitle: 'Book OP appointments, view your digital pass, and download prescriptions.',
-  },
-  doctor: {
-    label: 'Doctor',
-    subtitle: 'View assigned appointments, check-in status, and issue digital prescriptions.',
-  },
-  pharmacist: {
-    label: 'Medical',
-    subtitle: 'Verify issued prescriptions by ID, check stock, and dispense medicines.',
-  },
-  staff: {
-    label: 'Staff',
-    subtitle: 'Check in patients by Appointment ID, manage queues, and export CSV reports.',
-  },
-  admin: {
-    label: 'Admin',
-    subtitle: 'Manage doctors, empty slots, spot bookings, medicines, and user roles.',
-  },
-};
-
-let selectedRole = 'customer';
-
 const showToast = (msg, type = 'info') => {
   const el = $('toast');
   el.textContent = msg;
@@ -35,26 +10,15 @@ const clearToast = () => {
   $('toast').className = 'toast hidden';
 };
 
-const selectRole = (role) => {
-  if (!ROLE_META[role]) return;
-  selectedRole = role;
-  document.querySelectorAll('.role-chip').forEach((chip) =>
-    chip.classList.toggle('active', chip.dataset.role === role)
-  );
-  $('authTitle').textContent = `${ROLE_META[role].label} Sign In`;
-  $('authSubtitle').textContent = ROLE_META[role].subtitle;
-  $('loginSubmitBtn').textContent = `Login as ${ROLE_META[role].label}`;
-  clearToast();
-};
-
 const setMode = (mode) => {
   const isLogin = mode === 'login';
   clearToast();
   if (isLogin) {
-    selectRole(selectedRole);
+    $('authTitle').textContent = 'Sign In';
+    $('authSubtitle').textContent = 'Enter your email and password — we will automatically take you to your dashboard.';
   } else {
     $('authTitle').textContent = 'Create Patient Account';
-    $('authSubtitle').textContent = 'Public registration creates a Patient account. Staff, Doctor, Medical, and Admin roles are assigned by Admin.';
+    $('authSubtitle').textContent = 'Public registration creates a Patient account. Doctor and Admin roles are assigned by Admin.';
   }
   $('loginForm').classList.toggle('hidden', !isLogin);
   $('registerForm').classList.toggle('hidden', isLogin);
@@ -69,24 +33,15 @@ if (localStorage.getItem('ql_token') && localStorage.getItem('ql_user')) {
 }
 
 const params = new URLSearchParams(window.location.search);
-if (params.get('role') && ROLE_META[params.get('role')]) {
-  selectRole(params.get('role'));
-}
 if (params.get('mode') === 'register') {
   setMode('register');
 } else {
-  selectRole(selectedRole);
+  setMode('login');
 }
-
-document.querySelectorAll('.role-chip').forEach((chip) =>
-  chip.addEventListener('click', () => selectRole(chip.dataset.role))
-);
 
 const DEMO_ACCOUNTS = {
   customer: 'patient@queueless.demo',
   doctor: 'doctor@queueless.demo',
-  pharmacist: 'pharmacist@queueless.demo',
-  staff: 'reception@queueless.demo',
   admin: 'admin@queueless.demo',
 };
 
@@ -94,7 +49,7 @@ document.querySelectorAll('.demo-btn').forEach((btn) =>
   btn.addEventListener('click', () => {
     const role = btn.dataset.demo;
     if (!DEMO_ACCOUNTS[role]) return;
-    selectRole(role);
+    setMode('login');
     $('loginEmail').value = DEMO_ACCOUNTS[role];
     $('loginPassword').value = 'DemoPass@123';
     $('loginForm').requestSubmit();
@@ -113,13 +68,13 @@ $('loginForm').addEventListener('submit', async (e) => {
   submitBtn.textContent = 'Signing in...';
 
   try {
+    // Role is detected automatically on the backend from the account's email.
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         email: $('loginEmail').value.trim(),
         password: $('loginPassword').value,
-        expectedRole: selectedRole,
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -136,7 +91,7 @@ $('loginForm').addEventListener('submit', async (e) => {
     showToast(err.message, 'error');
   } finally {
     submitBtn.disabled = false;
-    submitBtn.textContent = `Login as ${ROLE_META[selectedRole].label}`;
+    submitBtn.textContent = 'Login';
   }
 });
 
@@ -166,7 +121,6 @@ $('registerForm').addEventListener('submit', async (e) => {
 
     const email = $('regEmail').value.trim();
     $('registerForm').reset();
-    selectedRole = 'customer';
     setMode('login');
     $('loginEmail').value = email;
     showToast('Patient account created! Please log in with your password.', 'success');

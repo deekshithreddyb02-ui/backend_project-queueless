@@ -58,19 +58,13 @@ const register = async (req, res, next) => {
 const ROLE_ALIASES = {
   patient: 'customer',
   customer: 'customer',
-  staff: 'staff',
-  receptionist: 'staff',
   doctor: 'doctor',
-  medical: 'pharmacist',
-  pharmacist: 'pharmacist',
   admin: 'admin',
 };
 
 const ROLE_REDIRECTS = {
   customer: '/?role=patient',
-  staff: '/?role=staff',
   doctor: '/?role=doctor',
-  pharmacist: '/?role=medical',
   admin: '/?role=admin',
 };
 

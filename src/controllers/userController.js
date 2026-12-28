@@ -1,8 +1,11 @@
 const mongoose = require('mongoose');
 const User = require('../models/User');
+const Appointment = require('../models/Appointment');
+const Service = require('../models/Service');
+const Notification = require('../models/Notification');
 const { logAuditEvent } = require('../config/sqlite');
 
-const ALLOWED_ROLES = ['customer', 'staff', 'doctor', 'pharmacist', 'admin'];
+const ALLOWED_ROLES = ['customer', 'doctor', 'admin'];
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const getMe = async (req, res, next) => {
@@ -162,7 +165,11 @@ const updateUserRole = async (req, res, next) => {
 
 const getDoctorsAvailability = async (req, res, next) => {
   try {
-    const doctors = await User.find({ role: 'doctor', isActive: true })
+    const filter = { role: 'doctor', isActive: true };
+    if (req.user.role === 'doctor') {
+      filter._id = req.user.userId;
+    }
+    const doctors = await User.find(filter)
       .select('name email phone isAvailableNow nextAvailableAt availabilityNote')
       .sort({ name: 1 })
       .lean();
@@ -211,19 +218,64 @@ const updateDoctorAvailability = async (req, res, next) => {
       return res.status(404).json({ message: 'Active doctor not found.' });
     }
 
+    // If doctor is marked unavailable, automatically cancel their waiting OP appointments.
+    let cancelledCount = 0;
+    if (updates.isAvailableNow === false) {
+      const doctorServices = await Service.find({ doctorId: doctor._id }).select('_id').lean();
+      const serviceIds = doctorServices.map((s) => s._id);
+      const cancelFilter = {
+        status: 'waiting',
+        $or: [{ assignedDoctorId: doctor._id }],
+      };
+      if (serviceIds.length) {
+        cancelFilter.$or.push({ assignedDoctorId: null, serviceId: { $in: serviceIds } });
+      }
+
+      const waitingAppts = await Appointment.find(cancelFilter)
+        .select('_id customerId tokenNumber appointmentDate timeSlot')
+        .lean();
+
+      if (waitingAppts.length) {
+        const apptIds = waitingAppts.map((a) => a._id);
+        const result = await Appointment.updateMany(
+          { _id: { $in: apptIds } },
+          { $set: { status: 'cancelled' } }
+        );
+        cancelledCount = result.modifiedCount || 0;
+
+        const returnMsg = doctor.nextAvailableAt
+          ? ` Next available: ${doctor.nextAvailableAt}.`
+          : '';
+        await Notification.insertMany(
+          waitingAppts.map((a) => ({
+            userId: a.customerId,
+            title: 'OP Appointment Cancelled',
+            message: `Your OP (Token #${a.tokenNumber} on ${a.appointmentDate} ${a.timeSlot}) was cancelled because ${doctor.name} is unavailable.${returnMsg}`,
+            type: 'appointment',
+            relatedId: String(a._id),
+          }))
+        );
+      }
+    }
+
     logAuditEvent({
       actorId: req.user.userId,
       actorRole: req.user.role,
       action: 'DOCTOR_AVAILABILITY_UPDATED',
       targetType: 'User',
       targetId: doctor._id,
-      details: `${doctor.name} available=${doctor.isAvailableNow}${doctor.nextAvailableAt ? ` next=${doctor.nextAvailableAt}` : ''}`,
+      details: `${doctor.name} available=${doctor.isAvailableNow}${doctor.nextAvailableAt ? ` next=${doctor.nextAvailableAt}` : ''}${cancelledCount ? ` autoCancelled=${cancelledCount}` : ''}`,
     });
 
+    const msg = doctor.isAvailableNow
+      ? `Dr. ${doctor.name} is now marked Available.`
+      : cancelledCount > 0
+        ? `Dr. ${doctor.name} marked unavailable. ${cancelledCount} waiting OP appointment(s) automatically cancelled.`
+        : `Dr. ${doctor.name} availability updated.`;
+
     return res.status(200).json({
-      message: doctor.isAvailableNow
-        ? `Dr. ${doctor.name} is now marked Available.`
-        : `Dr. ${doctor.name} availability updated.`,
+      message: msg,
+      cancelledAppointmentsCount: cancelledCount,
       doctor,
     });
   } catch (error) {

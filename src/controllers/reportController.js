@@ -3,8 +3,6 @@ const { Transform } = require('stream');
 const mongoose = require('mongoose');
 const Appointment = require('../models/Appointment');
 const User = require('../models/User');
-const Medicine = require('../models/Medicine');
-const Prescription = require('../models/Prescription');
 const { getLogFilePath } = require('../utils/fileLogger');
 const { getAuditLogs } = require('../config/sqlite');
 
@@ -141,7 +139,7 @@ const getAdminAnalytics = async (req, res, next) => {
       ? String(req.query.date).trim()
       : new Date().toISOString().slice(0, 10);
 
-    const [apptAgg, doctorAgg, rxAgg, lowStockMedicines] = await Promise.all([
+    const [apptAgg, doctorAgg] = await Promise.all([
       Appointment.aggregate([
         { $match: { appointmentDate: dateStr } },
         {
@@ -160,14 +158,6 @@ const getAdminAnalytics = async (req, res, next) => {
           },
         },
       ]),
-      Prescription.aggregate([
-        { $group: { _id: '$status', count: { $sum: 1 } } },
-      ]),
-      Medicine.find({ stock: { $lte: 10 } })
-        .select('name category stock price')
-        .sort({ stock: 1 })
-        .limit(10)
-        .lean(),
     ]);
 
     const appointmentStats = {
@@ -202,18 +192,9 @@ const getAdminAnalytics = async (req, res, next) => {
       else doctors.unavailable = row.count;
     }
 
-    const prescriptions = { draft: 0, issued: 0, dispensed: 0 };
-    for (const row of rxAgg) {
-      if (row._id === 'draft') prescriptions.draft = row.count;
-      else if (row._id === 'issued') prescriptions.issued = row.count;
-      else if (row._id === 'dispensed') prescriptions.dispensed = row.count;
-    }
-
     return res.status(200).json({
       appointments: appointmentStats,
       doctors,
-      prescriptions,
-      lowStockMedicines,
     });
   } catch (error) {
     return next(error);

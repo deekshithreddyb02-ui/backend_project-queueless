@@ -16,8 +16,8 @@ const router = express.Router();
 router.get('/users/me', authMiddleware, getMe);
 router.put('/users/me', authMiddleware, updateMe);
 
-router.get('/doctors/availability', authMiddleware, roleMiddleware('staff', 'admin', 'doctor'), getDoctorsAvailability);
-router.put('/doctors/:id/availability', authMiddleware, roleMiddleware('staff', 'admin', 'doctor'), updateDoctorAvailability);
+router.get('/doctors/availability', authMiddleware, roleMiddleware('admin', 'doctor'), getDoctorsAvailability);
+router.put('/doctors/:id/availability', authMiddleware, roleMiddleware('admin', 'doctor'), updateDoctorAvailability);
 
 router.get('/admin/users', authMiddleware, roleMiddleware('admin'), listUsers);
 router.put('/admin/users/:id/role', authMiddleware, roleMiddleware('admin'), updateUserRole);

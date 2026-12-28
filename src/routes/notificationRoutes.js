@@ -13,6 +13,6 @@ const router = express.Router();
 router.get('/notifications/my', authMiddleware, getMyNotifications);
 router.put('/notifications/read-all', authMiddleware, markAllNotificationsRead);
 router.put('/notifications/:id/read', authMiddleware, markNotificationRead);
-router.post('/staff/notifications', authMiddleware, roleMiddleware('staff', 'admin'), createNotification);
+router.post('/staff/notifications', authMiddleware, roleMiddleware('admin'), createNotification);
 
 module.exports = router;

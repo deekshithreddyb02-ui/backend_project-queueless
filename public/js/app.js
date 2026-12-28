@@ -3,7 +3,7 @@ const state = {
   user: JSON.parse(localStorage.getItem('ql_user') || 'null'),
   services: [],
   doctors: [],
-  draftMedicines: [],
+  doctorCompletedAppts: [],
   svcOffset: 0,
   svcLimit: 6,
 };
@@ -72,13 +72,11 @@ const updateAuthUI = () => {
   $('logoutBtn').classList.toggle('hidden', !loggedIn);
   $('userBadge').classList.toggle('hidden', !loggedIn);
 
-  document.body.classList.remove('role-customer', 'role-staff', 'role-doctor', 'role-pharmacist', 'role-admin');
+  document.body.classList.remove('role-customer', 'role-doctor', 'role-admin');
   if (loggedIn) {
     const roleLabel = {
       customer: 'Patient',
-      staff: 'Staff',
       doctor: 'Doctor',
-      pharmacist: 'Medical',
       admin: 'Admin',
     }[state.user.role] || state.user.role;
     $('userBadge').textContent = `${state.user.name} · ${roleLabel}`;
@@ -105,22 +103,18 @@ const switchTab = (tab) => {
   );
 
   if (tab === 'services') loadServices();
-  if (tab === 'medical') loadMedical();
   if (tab === 'appointments') {
     loadMyAppointments();
-    loadMyPrescriptions();
   }
   if (tab === 'queue') {
     loadDoctorsAvailability();
     loadStaffQueue();
   }
   if (tab === 'doctor') loadDoctorDashboard();
-  if (tab === 'pharmacy') loadPharmacyInbox();
   if (tab === 'admin') {
     loadAdminAnalytics();
     loadDoctorsAvailability();
     loadAdminServices();
-    loadAdminMedical();
     loadAdminUsers();
     loadAuditLogs();
   }
@@ -140,8 +134,17 @@ const loadServices = async () => {
 
   try {
     const data = await api(`/api/services?${params.toString()}`);
-    state.services = data.services || [];
-    renderServices(state.services, data.total || 0);
+    let services = data.services || [];
+    let total = data.total || 0;
+    // Hide other doctors when logged in as a doctor (show only own clinic/OP).
+    if (state.user && state.user.role === 'doctor') {
+      services = services.filter(
+        (s) => String(s.doctorId?._id || s.doctorId || '') === String(state.user.id)
+      );
+      total = services.length;
+    }
+    state.services = services;
+    renderServices(state.services, total);
     populateServiceSelect(state.services);
   } catch (err) {
     showToast(err.message, 'error');
@@ -370,15 +373,8 @@ const loadAdminAnalytics = async () => {
       <div class="stat-card"><span class="stat-label">Waiting / Serving</span><strong>${esc(data.appointments.waiting)} / ${esc(data.appointments.serving)}</strong></div>
       <div class="stat-card"><span class="stat-label">Completed / No-Show</span><strong>${esc(data.appointments.completed)} / ${esc(data.appointments.noShow)}</strong></div>
       <div class="stat-card"><span class="stat-label">Doctors Available</span><strong>${esc(data.doctors.availableNow)} / ${esc(data.doctors.total)}</strong></div>
-      <div class="stat-card"><span class="stat-label">Rx Issued / Dispensed</span><strong>${esc(data.prescriptions.issued)} / ${esc(data.prescriptions.dispensed)}</strong></div>
-      <div class="stat-card"><span class="stat-label">Low Stock Alerts</span><strong>${esc(data.lowStockMedicines.length)}</strong></div>
     `;
-    if (lowEl) {
-      lowEl.innerHTML = data.lowStockMedicines.length
-        ? `<strong>Low Stock (≤ 10):</strong> ` +
-          data.lowStockMedicines.map((m) => `${esc(m.name)} (${esc(m.stock)})`).join(', ')
-        : 'All medicines have healthy stock levels (> 10).';
-    }
+    if (lowEl) lowEl.textContent = '';
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -660,7 +656,7 @@ const loadAdminUsers = async () => {
           <td>${esc(u.phone)}</td>
           <td>
             <select data-role-user="${esc(u._id)}" aria-label="Change role">
-              ${['customer', 'staff', 'doctor', 'pharmacist', 'admin']
+              ${['customer', 'doctor', 'admin']
                 .map((r) => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${r}</option>`)
                 .join('')}
             </select>
@@ -931,108 +927,6 @@ $('profileForm').addEventListener('submit', async (e) => {
   }
 });
 
-// Medical / Pharmacy (Public & Admin)
-const loadMedical = async () => {
-  const params = new URLSearchParams();
-  if ($('medSearch').value.trim()) params.set('search_q', $('medSearch').value.trim());
-  if ($('medCategory').value.trim()) params.set('category', $('medCategory').value.trim());
-  if ($('medInStock').checked) params.set('inStock', 'true');
-
-  try {
-    const data = await api(`/api/medical?${params.toString()}`);
-    const grid = $('medicalGrid');
-    if (!data.medicines.length) {
-      grid.innerHTML = '<div class="card"><p class="muted">No medicines found.</p></div>';
-      return;
-    }
-
-    grid.innerHTML = data.medicines
-      .map(
-        (m) => `
-        <div class="card">
-          <h3>${esc(m.name)}</h3>
-          <div class="meta-row">
-            <span class="pill">${esc(m.category)}</span>
-            <span class="pill ${m.stock > 0 ? 'status-completed' : 'status-no-show'}">${m.stock > 0 ? `In Stock: ${esc(m.stock)}` : 'Out of Stock'}</span>
-          </div>
-          <p style="font-size:0.86rem;"><strong>Dosage:</strong> ${esc(m.dosage)}</p>
-          <p style="font-size:0.86rem;"><strong>Price:</strong> ₹${esc(Number(m.price).toFixed(2))}</p>
-          ${m.description ? `<p class="muted" style="margin-top:0.35rem;">${esc(m.description)}</p>` : ''}
-        </div>`
-      )
-      .join('');
-  } catch (err) {
-    showToast(err.message, 'error');
-  }
-};
-
-const loadAdminMedical = async () => {
-  try {
-    const data = await api('/api/medical?limit=100');
-    const wrap = $('adminMedicalList');
-    if (!data.medicines.length) {
-      wrap.innerHTML = '<p class="muted">No medicines added yet.</p>';
-      return;
-    }
-
-    wrap.innerHTML = data.medicines
-      .map(
-        (m) => `
-        <div style="border-bottom:1px solid var(--border); padding-bottom:0.65rem; display:flex; justify-content:space-between; gap:0.5rem; align-items:center;">
-          <div>
-            <strong>${esc(m.name)}</strong>
-            <div class="muted" style="font-size:0.8rem;">${esc(m.category)} · ${esc(m.dosage)} · ₹${esc(Number(m.price).toFixed(2))} · Stock: ${esc(m.stock)}</div>
-          </div>
-          <div class="btn-row">
-            <button class="btn btn-outline btn-sm" data-edit-med="${esc(m._id)}">Edit</button>
-            <button class="btn btn-danger btn-sm" data-del-med="${esc(m._id)}">Delete</button>
-          </div>
-        </div>`
-      )
-      .join('');
-
-    wrap.querySelectorAll('[data-edit-med]').forEach((btn) =>
-      btn.addEventListener('click', () => {
-        const m = data.medicines.find((item) => item._id === btn.dataset.editMed);
-        if (!m) return;
-        $('editMedId').value = m._id;
-        $('admMedName').value = m.name;
-        $('admMedCat').value = m.category;
-        $('admMedDosage').value = m.dosage;
-        $('admMedPrice').value = m.price;
-        $('admMedStock').value = m.stock;
-        $('admMedDesc').value = m.description || '';
-        $('medFormTitle').textContent = 'Edit Medicine';
-        $('admMedSubmitBtn').textContent = 'Save Medicine';
-        $('admMedCancelBtn').classList.remove('hidden');
-      })
-    );
-
-    wrap.querySelectorAll('[data-del-med]').forEach((btn) =>
-      btn.addEventListener('click', async () => {
-        if (!confirm('Delete this medicine?')) return;
-        try {
-          await api(`/api/admin/medical/${btn.dataset.delMed}`, { method: 'DELETE' });
-          showToast('Medicine deleted.', 'success');
-          loadAdminMedical();
-        } catch (err) {
-          showToast(err.message, 'error');
-        }
-      })
-    );
-  } catch (err) {
-    showToast(err.message, 'error');
-  }
-};
-
-const resetAdminMedicalForm = () => {
-  $('adminMedicalForm').reset();
-  $('editMedId').value = '';
-  $('medFormTitle').textContent = 'Add Medicine (Medical)';
-  $('admMedSubmitBtn').textContent = 'Add Medicine';
-  $('admMedCancelBtn').classList.add('hidden');
-};
-
 // Admin Empty Slots & Spot Booking
 const loadAvailableSlots = async () => {
   const serviceId = $('slotServiceId').value;
@@ -1067,39 +961,6 @@ const loadAvailableSlots = async () => {
   }
 };
 
-$('medicalFilterForm').addEventListener('submit', (e) => {
-  e.preventDefault();
-  loadMedical();
-});
-$('medResetBtn').addEventListener('click', () => {
-  $('medicalFilterForm').reset();
-  loadMedical();
-});
-$('adminMedicalForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const id = $('editMedId').value;
-  const payload = {
-    name: $('admMedName').value,
-    category: $('admMedCat').value,
-    dosage: $('admMedDosage').value,
-    price: Number($('admMedPrice').value),
-    stock: Number($('admMedStock').value),
-    description: $('admMedDesc').value,
-  };
-  try {
-    await api(id ? `/api/admin/medical/${id}` : '/api/admin/medical', {
-      method: id ? 'PUT' : 'POST',
-      body: JSON.stringify(payload),
-    });
-    showToast(id ? 'Medicine updated.' : 'Medicine added.', 'success');
-    resetAdminMedicalForm();
-    loadAdminMedical();
-  } catch (err) {
-    showToast(err.message, 'error');
-  }
-});
-$('admMedCancelBtn').addEventListener('click', resetAdminMedicalForm);
-
 $('slotCheckForm').addEventListener('submit', (e) => {
   e.preventDefault();
   loadAvailableSlots();
@@ -1128,7 +989,7 @@ $('spotBookForm').addEventListener('submit', async (e) => {
   }
 });
 
-// Digital Appointment Pass, Prescriptions, Doctor & Pharmacy workflows
+// Digital Appointment Pass, Doctor & Availability workflows
 const openPassModal = async (appointmentId) => {
   try {
     const data = await api(`/api/appointments/${appointmentId}/pass`);
@@ -1149,119 +1010,67 @@ const openPassModal = async (appointmentId) => {
   }
 };
 
-const downloadPrescriptionFile = async (rxId) => {
-  try {
-    const res = await fetch(`/api/prescriptions/${rxId}/download`, {
-      headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
-    });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error(data.message || 'Download failed.');
-    }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `prescription-${rxId}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Prescription downloaded.', 'success');
-  } catch (err) {
-    showToast(err.message, 'error');
-  }
-};
+const renderCompletedOpList = () => {
+  const wrap = $('completedOpList');
+  if (!wrap) return;
+  const dateFilter = $('completedOpDate') ? $('completedOpDate').value : '';
+  const allCompleted = state.doctorCompletedAppts || [];
+  const filtered = dateFilter
+    ? allCompleted.filter((a) => a.appointmentDate === dateFilter)
+    : allCompleted;
 
-const loadMyPrescriptions = async () => {
-  try {
-    const data = await api('/api/prescriptions/my');
-    const wrap = $('myPrescriptionsList');
-    if (!data.prescriptions.length) {
-      wrap.innerHTML = '<div class="card"><p class="muted">No issued prescriptions yet.</p></div>';
-      return;
-    }
-    wrap.innerHTML = data.prescriptions
-      .map(
-        (rx) => `
-        <div class="card">
-          <div class="appt-row">
-            <div>
-              <strong>ID: <code>${esc(rx._id)}</code></strong> · <span class="pill">${esc(rx.status)}</span>
-              <p class="muted">Dr. ${esc(rx.doctorId?.name || '')} · Diagnosis: ${esc(rx.diagnosis)}</p>
-            </div>
-            <div class="btn-row">
-              <button class="btn btn-outline btn-sm" data-dl-rx="${esc(rx._id)}">Download (.txt)</button>
-              <button class="btn btn-outline btn-sm" onclick="window.print()">Print</button>
-            </div>
-          </div>
-          <ul style="margin-top:0.5rem; padding-left:1.2rem; font-size:0.88rem;">
-            ${rx.medicines.map((m) => `<li><strong>${esc(m.medicineName)}</strong> ${esc(m.strength || '')} — ${esc(m.dosage)}, ${esc(m.frequency)}, ${esc(m.duration)} (Qty: ${esc(m.quantity)}) ${esc(m.instructions || '')}</li>`).join('')}
-          </ul>
-        </div>`
-      )
-      .join('');
-    wrap.querySelectorAll('[data-dl-rx]').forEach((btn) =>
-      btn.addEventListener('click', () => downloadPrescriptionFile(btn.dataset.dlRx))
-    );
-  } catch (err) {
-    showToast(err.message, 'error');
+  if (!filtered.length) {
+    wrap.innerHTML = `<p class="muted">${dateFilter ? `No completed OPs on ${esc(dateFilter)}.` : 'No completed OPs yet.'}</p>`;
+    return;
   }
+
+  wrap.innerHTML = filtered
+    .map(
+      (a) => `
+      <div class="patient-card" style="cursor:default;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+          <strong>#${esc(a.tokenNumber)} — ${esc(a.customerId?.name || 'Patient')}</strong>
+          <span class="pill status-completed">completed</span>
+        </div>
+        <div class="muted" style="font-size:0.8rem; margin-top:0.25rem;">${esc(a.appointmentDate)} · ${esc(a.timeSlot)} · ${esc(a.visitType || 'OP')}${a.serviceId?.serviceName ? ` · ${esc(a.serviceId.serviceName)}` : ''}</div>
+      </div>`
+    )
+    .join('');
 };
 
 const loadDoctorDashboard = async () => {
   try {
-    const [apptsData, rxData, medData] = await Promise.all([
+    const [apptsData] = await Promise.all([
       api('/api/doctor/appointments'),
-      api('/api/doctor/prescriptions'),
-      api('/api/medical?limit=100'),
       loadDoctorsAvailability(),
     ]);
 
-    const medSel = $('rxMedSelect');
-    medSel.innerHTML =
-      '<option value="">-- Enter manually or pick --</option>' +
-      (medData.medicines || []).map((m) => `<option value="${esc(m._id)}" data-name="${esc(m.name)}" data-dosage="${esc(m.dosage)}">${esc(m.name)} (Stock: ${esc(m.stock)})</option>`).join('');
+    const allAppts = apptsData.appointments || [];
+    const pendingAppts = allAppts.filter((a) => a.status === 'waiting' || a.status === 'serving');
+    state.doctorCompletedAppts = allAppts.filter((a) => a.status === 'completed');
 
     const apptWrap = $('doctorAppointmentsList');
-    if (!apptsData.appointments.length) {
-      apptWrap.innerHTML = '<p class="muted">No waiting or assigned patients right now.</p>';
+    if (!pendingAppts.length) {
+      apptWrap.innerHTML = '<p class="muted">No pending patients right now.</p>';
     } else {
-      apptWrap.innerHTML = apptsData.appointments
+      apptWrap.innerHTML = pendingAppts
         .map(
           (a) => `
-          <div class="patient-card" data-patient-card="${esc(a._id)}" data-patient-name="${esc(a.customerId?.name || 'Patient')}" data-patient-token="${esc(a.tokenNumber)}" data-patient-slot="${esc(a.appointmentDate)} · ${esc(a.timeSlot)}">
+          <div class="patient-card" style="cursor:default;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
               <strong>#${esc(a.tokenNumber)} — ${esc(a.customerId?.name || 'Patient')}</strong>
               <span class="pill status-${esc(a.status)}">${esc(a.status)}</span>
             </div>
             <div class="muted" style="font-size:0.8rem; margin-top:0.25rem;">${esc(a.appointmentDate)} · ${esc(a.timeSlot)} · ${esc(a.visitType || 'OP')}${a.isCheckedIn ? ' · Checked In' : ''}</div>
             <div class="btn-row" style="margin-top:0.55rem;">
-              <button type="button" class="btn btn-primary btn-sm" data-write-rx="${esc(a._id)}">Prescribe &amp; Send</button>
               <button type="button" class="btn btn-success btn-sm" data-doc-done="${esc(a._id)}">Complete</button>
             </div>
           </div>`
         )
         .join('');
 
-      const selectPatientForRx = (card) => {
-        apptWrap.querySelectorAll('.patient-card').forEach((c) => c.classList.remove('selected'));
-        card.classList.add('selected');
-        $('rxApptId').value = card.dataset.patientCard;
-        const banner = $('selectedPatientBanner');
-        banner.textContent = `Prescribing for: ${card.dataset.patientName} (Token #${card.dataset.patientToken} · ${card.dataset.patientSlot})`;
-        banner.classList.add('active');
-        $('doctorRxForm').classList.remove('hidden');
-        $('rxDiagnosis').focus();
-      };
-
-      apptWrap.querySelectorAll('[data-patient-card]').forEach((card) =>
-        card.addEventListener('click', (e) => {
-          if (e.target.closest('[data-doc-done]')) return;
-          selectPatientForRx(card);
-        })
-      );
       apptWrap.querySelectorAll('[data-doc-done]').forEach((btn) =>
-        btn.addEventListener('click', async (e) => {
-          e.stopPropagation();
+        btn.addEventListener('click', async () => {
           try {
             await api(`/api/doctor/appointments/${btn.dataset.docDone}/status`, {
               method: 'PUT',
@@ -1276,51 +1085,7 @@ const loadDoctorDashboard = async () => {
       );
     }
 
-    const rxWrap = $('doctorPrescriptionsList');
-    if (!rxData.prescriptions.length) {
-      rxWrap.innerHTML = '<p class="muted">No prescriptions created yet.</p>';
-    } else {
-      rxWrap.innerHTML = rxData.prescriptions
-        .map(
-          (rx) => `
-          <div style="border-bottom:1px solid var(--border); padding-bottom:0.65rem; display:flex; justify-content:space-between; gap:0.5rem; flex-wrap:wrap; align-items:center;">
-            <div>
-              <strong><code>${esc(rx._id)}</code></strong> · <span class="pill">${esc(rx.status)}</span>
-              <div class="muted" style="font-size:0.8rem;">Patient: ${esc(rx.customerId?.name || '')} · ${esc(rx.diagnosis)}</div>
-            </div>
-            <div class="btn-row">
-              ${rx.status === 'draft' ? `<button class="btn btn-success btn-sm" data-issue-rx="${esc(rx._id)}">Issue</button><button class="btn btn-danger btn-sm" data-del-rx="${esc(rx._id)}">Delete</button>` : ''}
-              <button class="btn btn-outline btn-sm" data-dl-doc-rx="${esc(rx._id)}">Download</button>
-            </div>
-          </div>`
-        )
-        .join('');
-      rxWrap.querySelectorAll('[data-issue-rx]').forEach((btn) =>
-        btn.addEventListener('click', async () => {
-          try {
-            await api(`/api/doctor/prescriptions/${btn.dataset.issueRx}/issue`, { method: 'PUT' });
-            showToast('Prescription issued!', 'success');
-            loadDoctorDashboard();
-          } catch (err) {
-            showToast(err.message, 'error');
-          }
-        })
-      );
-      rxWrap.querySelectorAll('[data-del-rx]').forEach((btn) =>
-        btn.addEventListener('click', async () => {
-          try {
-            await api(`/api/doctor/prescriptions/${btn.dataset.delRx}`, { method: 'DELETE' });
-            showToast('Draft deleted.', 'success');
-            loadDoctorDashboard();
-          } catch (err) {
-            showToast(err.message, 'error');
-          }
-        })
-      );
-      rxWrap.querySelectorAll('[data-dl-doc-rx]').forEach((btn) =>
-        btn.addEventListener('click', () => downloadPrescriptionFile(btn.dataset.dlDocRx))
-      );
-    }
+    renderCompletedOpList();
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -1328,6 +1093,13 @@ const loadDoctorDashboard = async () => {
 
 $('closePassBtn').addEventListener('click', () => $('passModal').classList.add('hidden'));
 $('refreshDocApptsBtn').addEventListener('click', loadDoctorDashboard);
+if ($('completedOpDate')) $('completedOpDate').addEventListener('change', renderCompletedOpList);
+if ($('clearCompletedDateBtn')) {
+  $('clearCompletedDateBtn').addEventListener('click', () => {
+    if ($('completedOpDate')) $('completedOpDate').value = '';
+    renderCompletedOpList();
+  });
+}
 if ($('refreshQueueAvailBtn')) $('refreshQueueAvailBtn').addEventListener('click', loadDoctorsAvailability);
 if ($('refreshAdminAvailBtn')) $('refreshAdminAvailBtn').addEventListener('click', loadDoctorsAvailability);
 if ($('refreshAnalyticsBtn')) $('refreshAnalyticsBtn').addEventListener('click', loadAdminAnalytics);
@@ -1366,201 +1138,6 @@ $('checkInForm').addEventListener('submit', async (e) => {
   }
 });
 
-$('rxMedSelect').addEventListener('change', () => {
-  const opt = $('rxMedSelect').selectedOptions[0];
-  if (opt && opt.value) {
-    $('rxMedName').value = opt.dataset.name || '';
-    $('rxDosage').value = opt.dataset.dosage || '';
-  }
-});
-
-const renderDraftMedicines = () => {
-  const wrap = $('rxDraftMedsList');
-  if (!wrap) return;
-  if (!state.draftMedicines.length) {
-    wrap.innerHTML = '';
-    return;
-  }
-  wrap.innerHTML = state.draftMedicines
-    .map(
-      (m, idx) => `
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; padding:0.45rem 0.65rem; background:#f8fafc; border:1px solid var(--border); border-radius:6px; font-size:0.82rem;">
-        <span><strong>${esc(m.medicineName)}</strong> ${esc(m.strength || '')} — ${esc(m.dosage)}, ${esc(m.frequency)}, ${esc(m.duration)}, Qty: ${esc(m.quantity)}</span>
-        <button type="button" class="btn btn-danger btn-sm" data-remove-med="${idx}">Remove</button>
-      </div>`
-    )
-    .join('');
-  wrap.querySelectorAll('[data-remove-med]').forEach((btn) =>
-    btn.addEventListener('click', () => {
-      state.draftMedicines.splice(Number(btn.dataset.removeMed), 1);
-      renderDraftMedicines();
-    })
-  );
-};
-
-const readCurrentMedInput = () => ({
-  medicineId: $('rxMedSelect').value || null,
-  medicineName: $('rxMedName').value.trim(),
-  strength: $('rxStrength').value.trim(),
-  dosage: $('rxDosage').value.trim(),
-  frequency: $('rxFreq').value.trim(),
-  duration: $('rxDuration').value.trim(),
-  quantity: Number($('rxQty').value),
-  instructions: $('rxInstructions').value.trim(),
-});
-
-const clearMedInputFields = () => {
-  $('rxMedSelect').value = '';
-  $('rxMedName').value = '';
-  $('rxStrength').value = '';
-  $('rxDosage').value = '';
-  $('rxFreq').value = '';
-  $('rxDuration').value = '';
-  $('rxQty').value = '1';
-  $('rxInstructions').value = '';
-};
-
-if ($('rxAddMedBtn')) {
-  $('rxAddMedBtn').addEventListener('click', () => {
-    const med = readCurrentMedInput();
-    if (!med.medicineName || !med.dosage || !med.frequency || !med.duration || !med.quantity) {
-      return showToast('Fill in medicine name, dosage, frequency, duration, and qty first.', 'error');
-    }
-    state.draftMedicines.push(med);
-    clearMedInputFields();
-    renderDraftMedicines();
-    showToast(`Added ${med.medicineName} (${state.draftMedicines.length} in prescription).`, 'info');
-  });
-}
-
-$('doctorRxForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const currentMed = readCurrentMedInput();
-  const medicines = [...state.draftMedicines];
-  if (currentMed.medicineName && currentMed.dosage && currentMed.frequency && currentMed.duration) {
-    medicines.push(currentMed);
-  }
-  if (!medicines.length) {
-    return showToast('Add at least one medicine before sending.', 'error');
-  }
-  const payload = {
-    appointmentId: $('rxApptId').value.trim(),
-    diagnosis: $('rxDiagnosis').value.trim(),
-    consultationNotes: $('rxNotes').value.trim(),
-    instructions: $('rxInstructions').value.trim(),
-    medicines,
-  };
-  try {
-    const created = await api('/api/doctor/prescriptions', { method: 'POST', body: JSON.stringify(payload) });
-    const rxId = created.prescription._id;
-    await api(`/api/doctor/prescriptions/${rxId}/issue`, { method: 'PUT' });
-    showToast(`Prescription (${medicines.length} medicine(s)) sent to Medical!`, 'success');
-    state.draftMedicines = [];
-    renderDraftMedicines();
-    $('doctorRxForm').reset();
-    $('doctorRxForm').classList.add('hidden');
-    $('selectedPatientBanner').textContent = 'Click a patient on the left to prescribe medicines.';
-    $('selectedPatientBanner').classList.remove('active');
-    loadDoctorDashboard();
-  } catch (err) {
-    showToast(err.message, 'error');
-  }
-});
-
-const loadPharmacyInbox = async () => {
-  const wrap = $('pharmInboxList');
-  if (!wrap) return;
-  try {
-    const data = await api('/api/pharmacist/prescriptions');
-    if (!data.prescriptions.length) {
-      wrap.innerHTML = '<p class="muted">No prescriptions received from doctors yet.</p>';
-      return;
-    }
-    wrap.innerHTML = data.prescriptions
-      .map(
-        (rx) => `
-        <div style="border-bottom:1px solid var(--border); padding-bottom:0.85rem;">
-          <div class="appt-row">
-            <div>
-              <strong>Patient: ${esc(rx.customerId?.name || 'Patient')}</strong>
-              <span class="pill ${rx.status === 'dispensed' ? 'status-completed' : 'status-serving'}" style="margin-left:0.4rem;">${esc(rx.status)}</span>
-              <div class="muted" style="font-size:0.82rem;">Doctor: ${esc(rx.doctorId?.name || '')} · Diagnosis: ${esc(rx.diagnosis)} · ID: <code>${esc(rx._id)}</code></div>
-            </div>
-            <div class="btn-row">
-              ${rx.status === 'issued' ? `<button type="button" class="btn btn-success btn-sm" data-inbox-dispense="${esc(rx._id)}">Dispense Medicines</button>` : ''}
-              <button type="button" class="btn btn-outline btn-sm" data-inbox-dl="${esc(rx._id)}">Download (.txt)</button>
-            </div>
-          </div>
-          <ul style="margin-top:0.45rem; padding-left:1.2rem; font-size:0.86rem;">
-            ${rx.medicines.map((m) => `<li><strong>${esc(m.medicineName)}</strong> ${esc(m.strength || '')} — ${esc(m.dosage)}, ${esc(m.frequency)}, ${esc(m.duration)}, Qty: ${esc(m.quantity)} ${esc(m.instructions || '')}</li>`).join('')}
-          </ul>
-        </div>`
-      )
-      .join('');
-
-    wrap.querySelectorAll('[data-inbox-dispense]').forEach((btn) =>
-      btn.addEventListener('click', async () => {
-        try {
-          await api(`/api/pharmacist/prescriptions/${btn.dataset.inboxDispense}/dispense`, { method: 'PUT' });
-          showToast('Medicines dispensed and stock updated!', 'success');
-          loadPharmacyInbox();
-        } catch (err) {
-          showToast(err.message, 'error');
-        }
-      })
-    );
-    wrap.querySelectorAll('[data-inbox-dl]').forEach((btn) =>
-      btn.addEventListener('click', () => downloadPrescriptionFile(btn.dataset.inboxDl))
-    );
-  } catch (err) {
-    wrap.innerHTML = `<p class="muted">${esc(err.message)}</p>`;
-  }
-};
-
-$('refreshPharmBtn').addEventListener('click', loadPharmacyInbox);
-
-$('rxLookupForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const id = $('pharmRxId').value.trim();
-  const box = $('pharmRxResult');
-  try {
-    const data = await api(`/api/prescriptions/${encodeURIComponent(id)}`);
-    const rx = data.prescription;
-    box.innerHTML = `
-      <div class="card">
-        <div class="appt-row">
-          <div>
-            <h3>Prescription <code>${esc(rx._id)}</code></h3>
-            <p class="muted">Patient: ${esc(rx.customerId?.name || '')} · Doctor: ${esc(rx.doctorId?.name || '')} · Status: <strong>${esc(rx.status)}</strong></p>
-            <p><strong>Diagnosis:</strong> ${esc(rx.diagnosis)}</p>
-          </div>
-          <div class="btn-row">
-            ${rx.status === 'issued' ? `<button id="dispenseNowBtn" class="btn btn-success">Dispense Medicines</button>` : ''}
-            <button id="pharmDlBtn" class="btn btn-outline">Download (.txt)</button>
-          </div>
-        </div>
-        <ul style="margin-top:0.65rem; padding-left:1.2rem;">
-          ${rx.medicines.map((m) => `<li><strong>${esc(m.medicineName)}</strong> ${esc(m.strength || '')} — ${esc(m.dosage)}, ${esc(m.frequency)}, ${esc(m.duration)}, Qty: ${esc(m.quantity)} ${esc(m.instructions || '')}</li>`).join('')}
-        </ul>
-      </div>
-    `;
-    $('pharmDlBtn').addEventListener('click', () => downloadPrescriptionFile(rx._id));
-    if ($('dispenseNowBtn')) {
-      $('dispenseNowBtn').addEventListener('click', async () => {
-        try {
-          await api(`/api/pharmacist/prescriptions/${rx._id}/dispense`, { method: 'PUT' });
-          showToast('Medicines dispensed and stock updated!', 'success');
-          $('rxLookupForm').dispatchEvent(new Event('submit'));
-        } catch (err) {
-          showToast(err.message, 'error');
-        }
-      });
-    }
-  } catch (err) {
-    box.innerHTML = `<div class="card"><p class="muted">${esc(err.message)}</p></div>`;
-  }
-});
-
 // Init — require login first for all users, then land each role on its own dashboard
 if (!state.token || !state.user) {
   window.location.replace('/login');
@@ -1570,9 +1147,7 @@ if (!state.token || !state.user) {
   updateAuthUI();
   const ROLE_DEFAULT_TAB = {
     customer: 'services',
-    staff: 'queue',
     doctor: 'doctor',
-    pharmacist: 'pharmacy',
     admin: 'admin',
   };
   switchTab(ROLE_DEFAULT_TAB[state.user.role] || 'services');

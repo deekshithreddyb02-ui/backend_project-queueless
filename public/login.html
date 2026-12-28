@@ -12,25 +12,25 @@
       <span class="brand-mark">Q</span>
       <div>
         <h1>QueueLess</h1>
-        <p class="subtitle">Hospital OP &amp; Digital Prescription Portal</p>
+        <p class="subtitle">Hospital OP Appointment Portal</p>
       </div>
     </div>
     <div>
-      <h2>Skip the physical queue. Clarity from booking to pharmacy.</h2>
-      <p>Book your doctor OP appointment online from home, verify your digital pass at reception, and collect medicines using clear digital prescriptions.</p>
+      <h2>Skip the physical queue. Smart OP management.</h2>
+      <p>Book your doctor OP appointment online from home, check doctor availability in real time, and track your live queue token.</p>
     </div>
     <div class="journey-steps">
       <div class="journey-step"><span class="journey-num">1</span><span>Book OP token online &amp; get your Appointment Pass</span></div>
-      <div class="journey-step"><span class="journey-num">2</span><span>Check in at reception &amp; track live queue wait time</span></div>
-      <div class="journey-step"><span class="journey-num">3</span><span>Receive digital prescription &amp; collect medicines</span></div>
+      <div class="journey-step"><span class="journey-num">2</span><span>Track live queue wait time &amp; doctor availability</span></div>
+      <div class="journey-step"><span class="journey-num">3</span><span>Consult your doctor &amp; view completed OP history</span></div>
     </div>
   </section>
 
   <main class="auth-shell">
     <div class="card auth-card">
-      <h2 id="authTitle" style="font-size: 1.35rem; color: var(--navy); margin-bottom: 0.25rem;">Customer &amp; Admin Sign In</h2>
+      <h2 id="authTitle" style="font-size: 1.35rem; color: var(--navy); margin-bottom: 0.25rem;">Sign In</h2>
       <p id="authSubtitle" class="muted" style="margin-bottom: 1rem;">
-        Customers book OP tokens &amp; check medical stock; Admins manage doctors, empty slots, and spot bookings.
+        Enter your email and password — we will automatically take you to your dashboard.
       </p>
 
       <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
@@ -41,28 +41,19 @@
       </div>
 
       <form id="loginForm" class="form-stack">
-        <div class="role-selector" role="group" aria-label="Select login role">
-          <button type="button" class="role-chip active" data-role="customer">Patient</button>
-          <button type="button" class="role-chip" data-role="doctor">Doctor</button>
-          <button type="button" class="role-chip" data-role="pharmacist">Medical</button>
-          <button type="button" class="role-chip" data-role="staff">Staff</button>
-          <button type="button" class="role-chip" data-role="admin">Admin</button>
-        </div>
         <label>Email
           <input id="loginEmail" type="email" autocomplete="email" placeholder="you@example.com" required />
         </label>
         <label>Password
           <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Enter your password" required />
         </label>
-        <button type="submit" id="loginSubmitBtn" class="btn btn-primary">Login as Patient</button>
+        <button type="submit" id="loginSubmitBtn" class="btn btn-primary">Login</button>
 
         <div class="demo-box">
           <p class="demo-title">Quick Demo Login (Academic Accounts)</p>
           <div class="demo-btns">
             <button type="button" class="demo-btn" data-demo="customer">Patient</button>
             <button type="button" class="demo-btn" data-demo="doctor">Doctor</button>
-            <button type="button" class="demo-btn" data-demo="pharmacist">Medical</button>
-            <button type="button" class="demo-btn" data-demo="staff">Staff</button>
             <button type="button" class="demo-btn" data-demo="admin">Admin</button>
           </div>
         </div>

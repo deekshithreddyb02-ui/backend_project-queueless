@@ -15,8 +15,8 @@ const router = express.Router();
 router.post('/doctor/leaves', authMiddleware, roleMiddleware('doctor'), requestLeave);
 router.get('/doctor/leaves/my', authMiddleware, roleMiddleware('doctor'), getMyLeaves);
 
-// Staff & Admin view; Admin approve/reject
-router.get('/staff/leaves', authMiddleware, roleMiddleware('staff', 'admin'), listLeaves);
+// Admin view & approve/reject
+router.get('/staff/leaves', authMiddleware, roleMiddleware('admin'), listLeaves);
 router.put('/admin/leaves/:id/review', authMiddleware, roleMiddleware('admin'), validateObjectId('id'), reviewLeave);
 
 module.exports = router;

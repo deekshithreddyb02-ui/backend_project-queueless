@@ -5,8 +5,8 @@ const { exportAppointmentsCsv, streamLogs, listAuditLogs, getAdminAnalytics } = 
 
 const router = express.Router();
 
-// Module 7: Streamed CSV export for staff & admin
-router.get('/staff/appointments/export', authMiddleware, roleMiddleware('staff', 'admin'), exportAppointmentsCsv);
+// Module 7: Streamed CSV export for admin
+router.get('/staff/appointments/export', authMiddleware, roleMiddleware('admin'), exportAppointmentsCsv);
 
 // Module 6 & 7: Streamed log file viewer for admin only
 router.get('/admin/logs/:type', authMiddleware, roleMiddleware('admin'), streamLogs);
