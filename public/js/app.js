@@ -1105,24 +1105,35 @@ if ($('refreshAdminAvailBtn')) $('refreshAdminAvailBtn').addEventListener('click
 if ($('refreshAnalyticsBtn')) $('refreshAnalyticsBtn').addEventListener('click', loadAdminAnalytics);
 if ($('refreshAuditBtn')) $('refreshAuditBtn').addEventListener('click', loadAuditLogs);
 
+const updateMyDoctorAvailability = async (isAvailableNow) => {
+  if (!state.user || !state.user.id) return;
+  try {
+    const res = await api(`/api/doctors/${state.user.id}/availability`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        isAvailableNow,
+        nextAvailableAt: $('myDocNextAt').value.trim(),
+        availabilityNote: $('myDocAvailNote').value.trim(),
+      }),
+    });
+    showToast(res.message, isAvailableNow ? 'success' : 'info');
+    loadDoctorDashboard();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+};
+
+if ($('docSetAvailableBtn')) {
+  $('docSetAvailableBtn').addEventListener('click', () => updateMyDoctorAvailability(true));
+}
+if ($('docSetUnavailableBtn')) {
+  $('docSetUnavailableBtn').addEventListener('click', () => updateMyDoctorAvailability(false));
+}
+
 if ($('myDocAvailForm')) {
   $('myDocAvailForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!state.user || !state.user.id) return;
-    try {
-      const res = await api(`/api/doctors/${state.user.id}/availability`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          isAvailableNow: $('myDocAvailNow').checked,
-          nextAvailableAt: $('myDocNextAt').value.trim(),
-          availabilityNote: $('myDocAvailNote').value.trim(),
-        }),
-      });
-      showToast(res.message, 'success');
-      loadDoctorsAvailability();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    await updateMyDoctorAvailability($('myDocAvailNow').checked);
   });
 }
 
