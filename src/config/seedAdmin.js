@@ -1,5 +1,6 @@
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
+const Service = require('../models/Service');
 
 // Ensures Admin and Demo accounts (Patient, Doctor, Admin) always exist on local & Render deploys.
 const seedDefaultAdmin = async () => {
@@ -75,6 +76,33 @@ const seedDefaultAdmin = async () => {
         console.log(`Synced ${acc.role} account: ${acc.email}`);
       }
     }
+  }
+
+  // Ensure default Doctor / OP clinics exist if the database has no services yet.
+  const serviceCount = await Service.countDocuments();
+  if (serviceCount === 0) {
+    const doctorUser = await User.findOne({ email: 'doctor@queueless.demo' }).select('_id');
+    await Service.insertMany([
+      {
+        serviceName: 'Dr. Ananya Rao — General OP',
+        department: 'General Medicine',
+        officeLocation: 'OP Block, Room 101',
+        description: 'MBBS, MD — General consultations, fever, BP & follow-ups',
+        estimatedTimeMinutes: 10,
+        doctorId: doctorUser ? doctorUser._id : null,
+        isActive: true,
+      },
+      {
+        serviceName: 'Dr. Vikram Reddy — Cardiology OP',
+        department: 'Cardiology',
+        officeLocation: 'OP Block, Room 204',
+        description: 'MBBS, DM (Cardiology) — ECG review & heart care',
+        estimatedTimeMinutes: 15,
+        doctorId: null,
+        isActive: true,
+      },
+    ]);
+    console.log('Seeded default Doctor / OP clinics.');
   }
 };
 
